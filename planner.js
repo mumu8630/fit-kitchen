@@ -62,48 +62,57 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '皮蛋': { unitPrice: 9.9, unitLabel: '4枚', mealsPerUnit: 4, costPerMeal: 2.5 }
 };
 
-// 为 150 道菜精准匹配 13 张已压缩的真实本地高清美食图（保证零裂图且视觉分散）
+// 为 220 道菜精准匹配 20 张真实实拍成品图 + 精选封面图（高食欲 + 零裂图 + 丰富多样）
 function getRecipeImage(recipe) {
-  if (!recipe) return 'images/rice-chicken.jpg';
+  if (!recipe) return 'images/real-rice-teriyaki.jpg';
   const name = recipe.name || '';
   const cat = recipe.category || '';
   const ings = (recipe.ingredients || []).join(' ');
 
   if (cat === 'breakfast') {
     if (/燕麦杯|酸奶|紫薯|粥|松饼/.test(name)) return 'images/breakfast-oats.jpg';
-    return 'images/breakfast-toast.jpg';
+    return 'images/real-breakfast-toast.jpg';
   }
   if (cat === 'noodle') {
-    if (/小面|担担|酸汤|酸辣|泡菜|麻辣|肥牛/.test(name)) return 'images/soup-kimchi.jpg';
-    if (/虾|茄汁|巴沙鱼/.test(name)) return 'images/rice-shrimp.jpg';
-    if (/凉|拌|冷|热干|麻酱|葱油|炸酱|宽面|油泼|椒麻/.test(name)) return 'images/noodle-cold.jpg';
-    return 'images/noodle-soup.jpg';
+    if (/炸酱|打卤|京酱|腐乳|豆豉|榨菜|老干妈|肉末/.test(name)) return 'images/real-noodle-zhajiang.jpg';
+    if (/担担|小面|麻辣|酸辣|油泼|椒麻|泡菜|酸汤|燃面|火鸡/.test(name)) return 'images/real-noodle-dandan.jpg';
+    if (/炒|焖|干拌|干捞|热干|葱油|双菇|宫保|鱼香|木须|回锅/.test(name)) return 'images/real-noodle-stirfry.jpg';
+    if (/虾|鱼|鱿鱼|茄汁|海鲜|云吞/.test(name)) return 'images/real-noodle-seafood.jpg';
+    if (/凉|冷|麻酱|油醋|花生酱|青柠/.test(name)) return 'images/real-noodle-cold.jpg';
+    return 'images/real-noodle-beef.jpg';
   }
   if (cat === 'cold' || cat === 'sauce') {
-    if (/酱牛肉|卤牛肉|蒜泥白肉/.test(name)) return 'images/dinner-mushroom-beef.jpg';
-    if (/巴沙鱼|白灼.*虾/.test(name)) return 'images/rice-shrimp.jpg';
+    if (/鸡|口水|手撕鸡/.test(name)) return 'images/real-dinner-chicken.jpg';
+    if (/牛|白肉/.test(name)) return 'images/real-rice-beef.jpg';
+    if (/虾|鱼/.test(name)) return 'images/real-dinner-shrimp.jpg';
+    if (/豆腐/.test(name)) return 'images/real-dinner-mapo.jpg';
     return 'images/cold-salad.jpg';
   }
   if (cat === 'soup') {
     if (/泡菜|酸汤|肥牛|寿喜|番茄/.test(name)) return 'images/soup-kimchi.jpg';
-    return 'images/soup-tofu.jpg';
+    if (/鱼/.test(name)) return 'images/real-dinner-fish.jpg';
+    return 'images/real-soup-tofu.jpg';
   }
   if (cat === 'ricecooker') {
-    if (/鱼|虾|蒸蛋/.test(name)) return 'images/rice-shrimp.jpg';
-    if (/冬瓜|鸡腿|萝卜/.test(name)) return 'images/soup-tofu.jpg';
-    return 'images/ricecooker-tomato.jpg';
+    if (/鱼/.test(name)) return 'images/real-dinner-fish.jpg';
+    if (/虾/.test(name)) return 'images/real-dinner-shrimp.jpg';
+    if (/番茄|南瓜|土豆/.test(name)) return 'images/ricecooker-tomato.jpg';
+    if (/鸡/.test(name)) return 'images/real-rice-teriyaki.jpg';
+    return 'images/real-rice-beef.jpg';
   }
   if (cat === 'rice') {
     if (/无米|花菜|包菜/.test(name)) return 'images/stirfry-veg.jpg';
-    if (/牛|肥牛/.test(name) || ings.includes('牛肉')) return 'images/rice-beef.jpg';
-    if (/虾|鱼/.test(name) || ings.includes('虾仁')) return 'images/rice-shrimp.jpg';
-    return 'images/rice-chicken.jpg';
+    if (/牛|肥牛/.test(name) || ings.includes('牛肉')) return 'images/real-rice-beef.jpg';
+    if (/虾|鱼/.test(name) || ings.includes('虾仁')) return 'images/real-dinner-shrimp.jpg';
+    return 'images/real-rice-teriyaki.jpg';
   }
   // stirfry
-  if (/口蘑|芦笋|牛排|牛肉粒|牛|里脊/.test(name)) return 'images/dinner-mushroom-beef.jpg';
-  if (/虾|鱼|鱿鱼|鲈鱼/.test(name)) return 'images/rice-shrimp.jpg';
-  if (/鸡/.test(name)) return 'images/rice-chicken.jpg';
-  if (/麻婆|豆腐/.test(name)) return 'images/soup-tofu.jpg';
+  if (/麻婆|豆腐/.test(name)) return 'images/real-dinner-mapo.jpg';
+  if (/鲈鱼|巴沙鱼|龙利鱼/.test(name)) return 'images/real-dinner-fish.jpg';
+  if (/口蘑|芦笋|牛排|牛肉粒/.test(name)) return 'images/dinner-mushroom-beef.jpg';
+  if (/牛|里脊/.test(name)) return 'images/real-rice-beef.jpg';
+  if (/虾|鱿鱼/.test(name)) return 'images/real-dinner-shrimp.jpg';
+  if (/鸡/.test(name)) return 'images/real-dinner-chicken.jpg';
   return 'images/stirfry-veg.jpg';
 }
 
@@ -214,6 +223,10 @@ function scorePreferenceMatch(recipe, prefTokens) {
       else score += 4;
       continue;
     }
+    if ((t === '米饭' || t === '盖饭' || t === '焖饭') && (recipe.category === 'rice' || recipe.category === 'ricecooker')) {
+      score += 25;
+      continue;
+    }
     if ((t === '面条' || t === '爱吃面' || t === '面') && recipe.category === 'noodle') {
       score += 25;
       continue;
@@ -278,9 +291,6 @@ function smartRandomRecommend({
 
     const scored = base.map(r => {
       let prefScore = scorePreferenceMatch(r, prefs);
-      if (downweightRice && !wantsRice && r.category === 'rice' && !/无米|花菜|包菜/.test(r.name)) {
-        prefScore -= 6;
-      }
       const affordable = estimateRecipeCost(r, prices) <= maxCost;
       const isFresh = !prevSet.has(r.id);
       return { r, prefScore, affordable, isFresh };

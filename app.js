@@ -285,6 +285,7 @@ const SLOT_PREF_OPTIONS = {
   ],
   lunch: [
     { key: '面条', label: '🍜 爱吃面' },
+    { key: '米饭', label: '🍚 盖饭/焖饭' },
     { key: '暖胃汤', label: '🍲 汤面/汤锅' },
     { key: '酸辣', label: '🌶️ 辣口味' },
     { key: '牛肉', label: '🥩 牛肉' },
@@ -365,16 +366,15 @@ function renderStagePick() {
     </div>
   `;
 
-  // 只展示当前板块对应的菜谱（自动把符合当前板块口味倾向的排最前面！）
+  // 只展示当前板块对应的菜谱（自动把符合当前板块口味倾向的排最前面，不再强行砍掉米饭！）
   const all = getAllCatalogRecipes(state.flow).filter(r => r.category !== 'sauce');
-  const prefWithLowRice = [...activePrefs, '少米饭'];
   let list = all.filter(r => isRecipeSuitedForSlot(r, state.activePickSlot, activePrefs));
   const curSlotPicked = new Set(pm[state.activePickSlot] || []);
 
   list.sort((a, b) => {
     const pDiff = (curSlotPicked.has(b.id) ? 1 : 0) - (curSlotPicked.has(a.id) ? 1 : 0);
     if (pDiff !== 0) return pDiff;
-    return scorePreferenceMatch(b, prefWithLowRice) - scorePreferenceMatch(a, prefWithLowRice);
+    return scorePreferenceMatch(b, activePrefs) - scorePreferenceMatch(a, activePrefs);
   });
 
   document.getElementById('pickGrid').innerHTML = list.map((r, idx) => {
@@ -392,7 +392,7 @@ function renderStagePick() {
           <div class="v-title">${escapeHTML(r.name)}</div>
           <div class="v-meta">
             <span class="v-ings">${r.ingredients.slice(0, 3).map(escapeHTML).join(' · ')}</span>
-            <button type="button" class="text-btn" data-open-detail="${r.id}" onclick="event.stopPropagation()">做法</button>
+            <button type="button" class="text-btn" data-open-detail="${r.id}">做法</button>
           </div>
         </div>
       </article>
@@ -937,7 +937,7 @@ function initEvents() {
       const slots = getEnabledPickSlots();
       const curSlot = slots.find(s => s.key === state.activePickSlot) || slots[0];
       const slotKey = curSlot.key;
-      const prefs = [...(state.slotPrefs[slotKey] || []), '少米饭'];
+      const prefs = [...(state.slotPrefs[slotKey] || [])];
       const prev = (state.flow.pickedByMeal && state.flow.pickedByMeal[slotKey]) || [];
       const res = smartRandomRecommend({
         budgetYuan: state.flow.weeklyBudgetYuan || 150,
