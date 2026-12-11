@@ -2,6 +2,13 @@
 
 Object.assign(INGREDIENT_ALIASES, {
   '里脊': '猪里脊',
+  '干手擀面': '手擀面',
+  '鲜面条': '手擀面',
+  '挂面': '手擀面',
+  '碱水面': '手擀面',
+  '刀削面': '手擀面',
+  '拉面': '手擀面',
+  '面条': '手擀面',
   '瘦肉': '猪里脊',
   '猪肉': '猪里脊',
   '龙利鱼': '巴沙鱼',
@@ -46,6 +53,7 @@ Object.assign(INGREDIENT_ALIASES, {
 
 QUICK_INGREDIENTS[0].items.push('猪里脊', '虾滑', '鱿鱼', '鸡爪');
 QUICK_INGREDIENTS[1].items.push('胡萝卜', '菠菜', '木耳', '花菜', '芹菜', '海带', '豆芽', '土豆', '山药');
+QUICK_INGREDIENTS[2].items.unshift('手擀面');
 QUICK_INGREDIENTS[2].items.push('豆皮', '全麦吐司', '无糖酸奶', '纯牛奶', '紫薯', '香蕉', '皮蛋');
 
 CATEGORIES.push(

@@ -46,6 +46,7 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '泡菜': { unitPrice: 8.9, unitLabel: '300g', mealsPerUnit: 3, costPerMeal: 3.0 },
   '豆腐': { unitPrice: 2.9, unitLabel: '1盒', mealsPerUnit: 2, costPerMeal: 1.5 },
   '豆皮': { unitPrice: 4.5, unitLabel: '250g', mealsPerUnit: 3, costPerMeal: 1.5 },
+  '手擀面': { unitPrice: 6.9, unitLabel: '500g', mealsPerUnit: 6.5, costPerMeal: 1.1 },
   '荞麦面': { unitPrice: 9.9, unitLabel: '500g', mealsPerUnit: 7, costPerMeal: 1.4 },
   '意大利面': { unitPrice: 12.9, unitLabel: '500g', mealsPerUnit: 7, costPerMeal: 1.9 },
   '魔芋面': { unitPrice: 11.9, unitLabel: '3盒装', mealsPerUnit: 3, costPerMeal: 4.0 },

@@ -15,7 +15,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 8,
     tags: ['手擀面', '高蛋白', '暖胃'],
-    ingredients: ['荞麦面', '牛肉', '生菜'],
+    ingredients: ['手擀面', '牛肉', '生菜'],
     ingredientAmounts: ['手擀面干重 75g', '卤牛肉切片 100g', '青菜 1把'],
     seasonings: ['生抽 1.5勺', '白胡椒粉 适量', '葱花/香菜 适量', '香油 2滴'],
     steps: [
@@ -39,7 +39,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 58,
     fat: 11,
     tags: ['面条', '解馋', '老北京'],
-    ingredients: ['荞麦面', '猪里脊', '黄瓜', '豆芽'],
+    ingredients: ['手擀面', '猪里脊', '黄瓜', '豆芽'],
     ingredientAmounts: ['手擀面/荞麦面干重 75g', '纯瘦猪里脊末 110g', '黄瓜丝 半根', '绿豆芽 1把'],
     seasonings: ['黄豆酱 1.5勺', '甜面酱 0.5勺', '蒜末/葱花 适量', '清水 半碗'],
     steps: [
@@ -63,7 +63,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 58,
     fat: 11,
     tags: ['面条', '麻酱香', '快手'],
-    ingredients: ['荞麦面', '鸡蛋', '黄瓜'],
+    ingredients: ['手擀面', '鸡蛋', '黄瓜'],
     ingredientAmounts: ['碱水面/荞麦面干重 75g', '水煮蛋 1个', '黄瓜丁/萝卜丁 少许'],
     seasonings: ['纯芝麻酱 1勺(温水澥开)', '生抽 2勺', '老抽 半勺', '陈醋 1勺', '蒜水 2勺', '葱花 适量'],
     steps: [
@@ -87,7 +87,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 10,
     tags: ['面条', '麻辣过瘾', '川渝胃'],
-    ingredients: ['荞麦面', '生菜', '鸡蛋'],
+    ingredients: ['手擀面', '生菜', '鸡蛋'],
     ingredientAmounts: ['手擀面/荞麦面干重 75g', '空心菜/油菜 1大把', '荷包蛋 1个'],
     seasonings: ['生抽 2勺', '陈醋 1勺', '蒜水 2勺', '花椒粉 半勺', '辣椒油 1茶匙(控量)', '榨菜碎 少许', '葱花 适量'],
     steps: [
@@ -134,7 +134,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 54,
     fat: 8,
     tags: ['面条', '暖胃', '清淡鲜美'],
-    ingredients: ['荞麦面', '去皮鸡腿肉', '菌菇', '生菜'],
+    ingredients: ['手擀面', '去皮鸡腿肉', '菌菇', '生菜'],
     ingredientAmounts: ['手擀面干重 70g', '去皮鸡腿肉 140g', '香菇/白玉菇 100g', '青菜 1把'],
     seasonings: ['姜片 3片', '料酒 1勺', '盐 少许', '白胡椒粉 适量', '葱花 适量'],
     steps: [
@@ -157,7 +157,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 58,
     fat: 11,
     tags: ['面条', '北方胃', '极简快手'],
-    ingredients: ['荞麦面', '青椒', '鸡蛋'],
+    ingredients: ['手擀面', '青椒', '鸡蛋'],
     ingredientAmounts: ['手擀面干重 75g', '青椒 2个', '鸡蛋 2个'],
     seasonings: ['蒜末 适量', '生抽 1.5勺', '蚝油 半勺', '水淀粉 2勺'],
     steps: [
@@ -181,7 +181,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 8,
     tags: ['面条', '鲜咸开胃', '快手'],
-    ingredients: ['荞麦面', '猪里脊', '生菜'],
+    ingredients: ['手擀面', '猪里脊', '生菜'],
     ingredientAmounts: ['手擀面/荞麦面干重 70g', '猪里脊丝 110g', '雪菜/酸菜 40g', '青菜 1把'],
     seasonings: ['料酒 半勺', '淀粉 1茶匙', '白胡椒粉 少许', '葱花 适量'],
     steps: [
@@ -205,7 +205,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 11,
     tags: ['面条', '牛肉', '浓汤'],
-    ingredients: ['荞麦面', '牛肉', '番茄', '生菜'],
+    ingredients: ['手擀面', '牛肉', '番茄', '生菜'],
     ingredientAmounts: ['手擀面/荞麦面干重 70g', '牛里脊/牛腱 120g', '番茄 2个', '青菜 1把'],
     seasonings: ['蒜末 适量', '生抽 1.5勺', '黑胡椒 适量', '盐 少许'],
     steps: [
@@ -228,7 +228,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 55,
     fat: 8,
     tags: ['面条', '鸡胸不柴', '葱香'],
-    ingredients: ['荞麦面', '鸡胸肉', '黄瓜'],
+    ingredients: ['手擀面', '鸡胸肉', '黄瓜'],
     ingredientAmounts: ['手擀面干重 70g', '鸡胸肉 130g', '黄瓜丝 半根'],
     seasonings: ['小葱 1把', '生抽 2勺', '老抽 半勺', '代糖 少许', '食用油 1茶匙'],
     steps: [
@@ -298,7 +298,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 50,
     fat: 6,
     tags: ['面条', '椒麻', '超低脂'],
-    ingredients: ['荞麦面', '鸡胸肉', '黄瓜', '豆芽'],
+    ingredients: ['手擀面', '鸡胸肉', '黄瓜', '豆芽'],
     ingredientAmounts: ['荞麦面干重 65g', '手撕鸡胸 130g', '黄瓜丝 半根', '豆芽 1小把'],
     seasonings: ['青花椒油 半茶匙', '生抽 2勺', '陈醋 2勺', '蒜末 1勺', '小米辣 2个', '代糖 半勺'],
     steps: [
@@ -344,7 +344,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 11,
     tags: ['面条', '焖面', '一锅端'],
-    ingredients: ['荞麦面', '去皮鸡腿肉', '香菇', '青椒'],
+    ingredients: ['手擀面', '去皮鸡腿肉', '香菇', '青椒'],
     ingredientAmounts: ['鲜手擀面 100g(或干面70g)', '去皮鸡腿肉 140g', '香菇 5朵', '青椒 1个'],
     seasonings: ['生抽 2勺', '老抽 半勺', '蚝油 1勺', '蒜末 适量', '开水 1碗'],
     steps: [
@@ -391,7 +391,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 14,
     tags: ['面条', '番茄浓汁', '满足感'],
-    ingredients: ['荞麦面', '肥牛卷', '番茄', '鸡蛋'],
+    ingredients: ['手擀面', '肥牛卷', '番茄', '鸡蛋'],
     ingredientAmounts: ['手擀面/荞麦面干重 70g', '焯水肥牛卷 90g', '番茄 2个', '鸡蛋 1个'],
     seasonings: ['生抽 1.5勺', '蚝油 半勺', '蒜末 适量', '葱花 适量'],
     steps: [
@@ -414,7 +414,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 56,
     fat: 9,
     tags: ['面条', '高纤', '10分钟'],
-    ingredients: ['荞麦面', '菠菜', '鸡蛋'],
+    ingredients: ['手擀面', '菠菜', '鸡蛋'],
     ingredientAmounts: ['宽荞麦面干重 70g', '菠菜 1大把', '水煮蛋 1个'],
     seasonings: ['纯麻酱 1勺(温水澥开)', '生抽 2勺', '陈醋 1.5勺', '蒜末 1勺'],
     steps: [
@@ -436,7 +436,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 54,
     fat: 5,
     tags: ['面条', '极低脂', '鲜汤'],
-    ingredients: ['荞麦面', '虾仁', '菌菇', '生菜'],
+    ingredients: ['手擀面', '虾仁', '菌菇', '生菜'],
     ingredientAmounts: ['手擀面干重 65g', '鲜虾仁 10个', '白玉菇 100g', '青菜 1把'],
     seasonings: ['姜丝 少许', '白胡椒粉 适量', '盐 少许', '葱花 适量'],
     steps: [
@@ -459,7 +459,7 @@ const EXTRA_NOODLE_DINNER_RECIPES = [
     carbs: 54,
     fat: 10,
     tags: ['面条', '川味', '麻香'],
-    ingredients: ['荞麦面', '鸡胸肉', '生菜'],
+    ingredients: ['手擀面', '鸡胸肉', '生菜'],
     ingredientAmounts: ['手擀面/荞麦面干重 70g', '鸡胸肉末 120g', '青菜 1把'],
     seasonings: ['纯麻酱 半勺', '生抽 2勺', '陈醋 1勺', '花椒粉 少许', '辣椒油 半茶匙', '蒜末/葱花 适量'],
     steps: [
