@@ -180,41 +180,65 @@ function getPickedRecipes(flow) {
   return (flow.pickedIds || []).map(id => map.get(id)).filter(Boolean);
 }
 
-// 一键按预算智能预选 8~9 道涵盖早/午/晚的高复用减脂菜
-function smartPreselectForBudget(budgetYuan, customPrices) {
+// 真随机 + 按预算与分餐数量（早/午/晚各几餐）智能推荐，且自动避开上一批保证每次换新
+function smartRandomRecommend({ budgetYuan = 150, bfCount = 2, lunchCount = 5, dinnerCount = 3, prevPickedIds = [], customPrices = null }) {
   const prices = customPrices || loadCustomPrices();
-  const isTight = budgetYuan <= 120;
-  const usedIngs = new Set();
+  const prevSet = new Set(prevPickedIds || []);
   const chosen = [];
+  const chosenSet = new Set();
 
-  const pickFrom = (catFilter, count) => {
-    const pool = RECIPES.filter(r => catFilter(r) && !chosen.includes(r.id));
-    for (let k = 0; k < count; k++) {
-      const scored = pool
-        .filter(r => !chosen.includes(r.id))
-        .map(r => {
-          let newCost = 0;
-          let reuse = 0;
-          r.ingredients.forEach(ing => {
-            if (usedIngs.has(ing)) reuse++;
-            else newCost += getIngredientPriceInfo(ing, prices).unitPrice;
-          });
-          const mealCost = estimateRecipeCost(r, prices);
-          const score = (isTight ? newCost * 40 + mealCost * 12 : newCost * 12) - reuse * 28 - r.protein * 1.1 + Math.random() * 25;
-          return { r, score };
-        });
-      scored.sort((a, b) => a.score - b.score);
-      if (scored[0]) {
-        chosen.push(scored[0].r.id);
-        scored[0].r.ingredients.forEach(i => usedIngs.add(i));
+  // 按预算确定单餐允许成本上限（¥100 预算也能有 25+ 道高性价比菜轮换，绝不锁死同一批）
+  const maxCost = budgetYuan <= 110 ? 11.5 : budgetYuan <= 165 ? 16.5 : 99;
+
+  // 加权随机洗牌抽样
+  const sampleFromPool = (rawPool, count) => {
+    if (count <= 0) return;
+    // 1) 过滤预算合格的候选菜（若预算太紧导致候选不足，则放宽到按成本排序的前半段）
+    const affordable = rawPool.filter(r => !chosenSet.has(r.id) && estimateRecipeCost(r, prices) <= maxCost);
+    let pool = affordable.length >= count
+      ? affordable
+      : rawPool
+          .filter(r => !chosenSet.has(r.id))
+          .sort((a, b) => estimateRecipeCost(a, prices) - estimateRecipeCost(b, prices))
+          .slice(0, Math.max(count * 3, 12));
+
+    // 2) 优先从“上一批没推过”的菜里抽，保证每次点「换一批」都有明显新鲜感
+    const fresh = pool.filter(r => !prevSet.has(r.id));
+    const ordered = [
+      ...shuffleArray(fresh),
+      ...shuffleArray(pool.filter(r => prevSet.has(r.id)))
+    ];
+
+    for (const r of ordered) {
+      if (chosen.length >= 25) break;
+      if (!chosenSet.has(r.id)) {
+        chosen.push(r.id);
+        chosenSet.add(r.id);
+        count--;
+        if (count <= 0) break;
       }
     }
   };
 
-  pickFrom(r => r.category === 'breakfast', 2);
-  pickFrom(r => ['rice', 'noodle', 'ricecooker'].includes(r.category), 4);
-  pickFrom(r => ['soup', 'stirfry', 'cold'].includes(r.category), 3);
+  sampleFromPool(RECIPES.filter(r => r.category === 'breakfast'), bfCount);
+  sampleFromPool(RECIPES.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category)), lunchCount);
+  sampleFromPool(RECIPES.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category)), dinnerCount);
+
   return chosen;
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+// 兼容旧调用名
+function smartPreselectForBudget(budgetYuan, customPrices) {
+  return smartRandomRecommend({ budgetYuan, bfCount: 2, lunchCount: 4, dinnerCount: 3, customPrices });
 }
 
 // ==================== 核心：智能食材分散度分析与一键替菜建议 ====================
@@ -498,6 +522,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     XIAOXIANG_DEFAULT_PRICES,
     getRecipeImage,
+    smartRandomRecommend,
     smartPreselectForBudget,
     analyzeIngredientFragmentation,
     buildGroceryFromPicked,

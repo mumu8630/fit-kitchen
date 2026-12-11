@@ -11,8 +11,11 @@ const state = {
   customPrices: loadCustomPrices(),
   groceryChecked: loadGroceryChecked(),
 
-  // Step 1 选菜筛选
+  // Step 1 选菜筛选与随机餐数配置
   pickCategory: 'all',
+  randBf: 2,
+  randLunch: 5,
+  randDinner: 3,
 
   // Step 3 执行视图当前查看的日期偏移 (0=今天, 1=明天, 2=后天, 0..6)
   execDayOffset: 0,
@@ -268,10 +271,15 @@ function renderCurrentFlowStage() {
   else renderStageExecute();
 }
 
-// ---------- Step 1: 视觉挑本周菜 ----------
+// ---------- Step 1: 视觉挑本周菜（已选菜置顶 + 封面悬浮热量胶囊） ----------
 function renderStagePick() {
-  const budgetSel = document.getElementById('pickBudgetSelect');
-  if (budgetSel && state.flow.weeklyBudgetYuan) budgetSel.value = String(state.flow.weeklyBudgetYuan);
+  // 同步预算胶囊和早/午/晚餐数
+  document.querySelectorAll('#pickBudgetPills .b-pill').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.budget) === (state.flow.weeklyBudgetYuan || 150));
+  });
+  document.getElementById('cntBf').textContent = state.randBf;
+  document.getElementById('cntLunch').textContent = state.randLunch;
+  document.getElementById('cntDinner').textContent = state.randDinner;
 
   const cats = CATEGORIES.filter(c => c.id !== 'sauce');
   document.getElementById('pickCatStrip').innerHTML = cats.map(c => `
@@ -279,24 +287,29 @@ function renderStagePick() {
   `).join('');
 
   const all = getAllCatalogRecipes(state.flow).filter(r => r.category !== 'sauce');
-  const list = state.pickCategory === 'all' ? all : all.filter(r => r.category === state.pickCategory);
+  let list = state.pickCategory === 'all' ? [...all] : all.filter(r => r.category === state.pickCategory);
   const pickedSet = new Set(state.flow.pickedIds);
 
-  document.getElementById('pickGrid').innerHTML = list.map(r => {
+  // 已选中的菜排在最前面，每次点「随机换一批」一眼就能看到最新推荐的菜！
+  list.sort((a, b) => (pickedSet.has(b.id) ? 1 : 0) - (pickedSet.has(a.id) ? 1 : 0));
+
+  document.getElementById('pickGrid').innerHTML = list.map((r, idx) => {
     const isPicked = pickedSet.has(r.id);
+    const delay = Math.min(idx, 10) * 25;
     return `
-      <article class="v-card ${isPicked ? 'picked' : ''}" data-toggle-pick="${r.id}">
+      <article class="v-card ${isPicked ? 'picked' : ''}" style="animation-delay:${delay}ms" data-toggle-pick="${r.id}">
         <div class="v-img-wrap">
           <img src="${getRecipeImage(r)}" alt="${escapeHTML(r.name)}" loading="lazy" />
+          <div class="v-scrim"></div>
+          <span class="v-cal-pill">🔥 ${r.calories} · 蛋白${r.protein}g</span>
           <span class="v-check-badge">${isPicked ? '✓' : '+'}</span>
         </div>
         <div class="v-body">
           <div class="v-title">${escapeHTML(r.name)}</div>
           <div class="v-meta">
-            <span><b>${r.calories} kcal</b> · 蛋白${r.protein}g</span>
+            <span class="v-ings">${r.ingredients.slice(0, 3).map(escapeHTML).join(' · ')}</span>
             <button type="button" class="text-btn" data-open-detail="${r.id}" onclick="event.stopPropagation()">做法</button>
           </div>
-          <div class="v-ings">${r.ingredients.map(escapeHTML).join(' · ')}</div>
         </div>
       </article>
     `;
@@ -307,10 +320,10 @@ function renderStagePick() {
   const frag = analyzeIngredientFragmentation(pickedRecipes, state.customPrices);
   const sumEl = document.getElementById('pickSummaryText');
   if (!pickedRecipes.length) {
-    sumEl.textContent = '点选上方菜品图片，或点「✨ 帮我智能预选」';
+    sumEl.textContent = '点上方「🎲 随机推荐」或直接点图挑菜';
   } else {
-    const warn = (frag.tooManyVegs || frag.tooManyMeats) ? '（种类偏多，下一步可一键优化）' : '';
-    sumEl.textContent = `已选 ${pickedRecipes.length} 道 · ${frag.vegCount} 种蔬菜 / ${frag.meatCount} 种肉${warn}`;
+    const warn = (frag.tooManyVegs || frag.tooManyMeats) ? ' · 可优化' : '';
+    sumEl.textContent = `已选 ${pickedRecipes.length} 道 · ${frag.vegCount}菜/${frag.meatCount}肉${warn}`;
   }
 }
 
@@ -770,18 +783,57 @@ function initEvents() {
     showToast('已保存本地手动预算');
   };
 
-  // Step 1 事件
-  document.getElementById('pickBudgetSelect').onchange = e => {
-    state.flow.weeklyBudgetYuan = Number(e.target.value) || 150;
-    saveFlowState(state.flow);
-  };
-  document.getElementById('autoPreselectBtn').onclick = () => {
-    const budget = Number(document.getElementById('pickBudgetSelect').value) || 150;
-    state.flow.weeklyBudgetYuan = budget;
-    state.flow.pickedIds = smartPreselectForBudget(budget, state.customPrices);
+  // Step 1 事件：预算胶囊 + 早午晚餐数步进 + 预设 + 真随机换一批
+  document.getElementById('pickBudgetPills').onclick = e => {
+    const p = e.target.closest('[data-budget]');
+    if (!p) return;
+    state.flow.weeklyBudgetYuan = Number(p.dataset.budget) || 150;
     saveFlowState(state.flow);
     renderStagePick();
-    showToast(`已按 ¥${budget} 预算智能挑好 ${state.flow.pickedIds.length} 道高复用菜`);
+  };
+
+  document.querySelectorAll('[data-step-meal]').forEach(btn => {
+    btn.onclick = () => {
+      const m = btn.dataset.stepMeal;
+      const d = Number(btn.dataset.delta);
+      if (m === 'bf') state.randBf = Math.max(0, Math.min(7, state.randBf + d));
+      if (m === 'lunch') state.randLunch = Math.max(0, Math.min(7, state.randLunch + d));
+      if (m === 'dinner') state.randDinner = Math.max(0, Math.min(7, state.randDinner + d));
+      renderStagePick();
+    };
+  });
+
+  document.querySelectorAll('[data-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const [b, l, di] = btn.dataset.preset.split(',').map(Number);
+      state.randBf = b; state.randLunch = l; state.randDinner = di;
+      document.getElementById('autoPreselectBtn').click();
+    };
+  });
+
+  document.getElementById('autoPreselectBtn').onclick = () => {
+    const total = state.randBf + state.randLunch + state.randDinner;
+    if (total === 0) {
+      showToast('请至少给早/午/晚设置 1 餐数量');
+      return;
+    }
+    const budget = state.flow.weeklyBudgetYuan || 150;
+    const prev = [...state.flow.pickedIds];
+    state.flow.pickedIds = smartRandomRecommend({
+      budgetYuan: budget,
+      bfCount: state.randBf,
+      lunchCount: state.randLunch,
+      dinnerCount: state.randDinner,
+      prevPickedIds: prev,
+      customPrices: state.customPrices
+    });
+    saveFlowState(state.flow);
+    renderStagePick();
+    const parts = [];
+    if (state.randBf) parts.push(`早${state.randBf}`);
+    if (state.randLunch) parts.push(`午${state.randLunch}`);
+    if (state.randDinner) parts.push(`晚${state.randDinner}`);
+    showToast(`🎲 已按 ¥${budget} 预算随机换新：${parts.join(' + ')}（共 ${state.flow.pickedIds.length} 道，已置顶）`);
   };
   document.getElementById('pickCatStrip').onclick = e => {
     const p = e.target.closest('[data-pick-cat]');
