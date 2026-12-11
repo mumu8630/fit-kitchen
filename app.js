@@ -1,59 +1,44 @@
-// 轻食厨房 · 极简饮食记录 & 减脂菜谱检索主控逻辑
+// 轻食厨房 V2 · 智能流程化饮食助手主控
 
-const STORAGE_FAVS = 'fit_kitchen_favs_v1';
 const MEAL_LABELS = { breakfast: '早餐', lunch: '午餐', dinner: '晚餐', snack: '加餐' };
 
-function defaultMealByHour() {
-  const h = new Date().getHours();
-  if (h < 10) return 'breakfast';
-  if (h < 15) return 'lunch';
-  if (h < 21) return 'dinner';
-  return 'snack';
-}
-
 const state = {
-  mainTab: 'diet', // 'diet' | 'recipe'
-  currentDate: localTodayStr(),
-  activeMeal: defaultMealByHour(),
+  mainTab: 'flow', // 'flow' | 'recipe'
   syncCfg: loadSyncConfig(),
   fpCache: loadFitPulseCache(),
   dietDays: loadDietDays(),
-  weekPlan: loadSavedWeekPlan(),
-  groceryChecked: loadGroceryChecked(),
+  flow: loadFlowState(),
   customPrices: loadCustomPrices(),
+  groceryChecked: loadGroceryChecked(),
 
-  // 找菜谱状态
+  // Step 1 选菜筛选
+  pickCategory: 'all',
+
+  // Step 3 执行视图当前查看的日期偏移 (0=今天, 1=明天, 2=后天, 0..6)
+  execDayOffset: 0,
+  showFullWeek: false,
+
+  // 自定义克重弹窗上下文
+  cwContext: null, // { dayIdx, mealId }
+
+  // 找菜谱页状态
   recipeQuery: '',
   selectedIngs: [],
   activeQuickGroup: 0,
-  category: 'all',
+  recipeCategory: 'all',
   cookware: 'all',
-  sortBy: 'match',
-  favorites: loadJSON(STORAGE_FAVS, [])
+  sortBy: 'match'
 };
 
 let cloudPushTimer = null;
 let toastTimer = null;
-
-function loadJSON(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function saveJSON(key, val) {
-  try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
-}
 
 function showToast(msg) {
   const el = document.getElementById('toastEl');
   el.textContent = msg;
   el.classList.add('show');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
 }
 
 function escapeHTML(str) {
@@ -64,7 +49,23 @@ function escapeHTML(str) {
     .replace(/"/g, '&quot;');
 }
 
-// ==================== 饮食记录与云端同步 ====================
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+function getPlatformUrls(recipeOrQuery) {
+  const q = typeof recipeOrQuery === 'string'
+    ? recipeOrQuery
+    : (recipeOrQuery.videoQuery || `${recipeOrQuery.name} 减脂餐 做法`);
+  const enc = encodeURIComponent(q.trim());
+  return {
+    bili: `https://search.bilibili.com/all?keyword=${enc}`,
+    xhs: `https://www.xiaohongshu.com/search_result?keyword=${enc}`,
+    dy: `https://www.douyin.com/search/${enc}`
+  };
+}
+
+// ==================== 饮食记录与云端回传 ====================
 
 function getDayLog(dateStr) {
   const existing = state.dietDays[dateStr];
@@ -83,345 +84,490 @@ function recalcDayTotals(dayLog) {
 
 function commitDietDays() {
   saveDietDays(state.dietDays);
-  renderDietView();
-  // 防抖推送到 FitPulse Worker /api/diet
   if (state.syncCfg.workerUrl && state.syncCfg.syncKey.trim().length >= 4) {
     if (cloudPushTimer) clearTimeout(cloudPushTimer);
     cloudPushTimer = setTimeout(async () => {
       await pushDietToCloud(state.syncCfg, state.dietDays);
-    }, 1200);
+    }, 1000);
   }
 }
 
-function addDietEntries(entries, mealType) {
-  const day = getDayLog(state.currentDate);
+function logEntriesToDate(dateStr, entries, mealType, replaceMealTag) {
+  const day = getDayLog(dateStr);
+  if (replaceMealTag) {
+    day.entries = day.entries.filter(e => e.planMealId !== replaceMealTag);
+  }
   entries.forEach(e => {
-    day.entries.push({ ...e, mealType });
+    day.entries.push({ ...e, mealType, planMealId: replaceMealTag || undefined });
   });
   recalcDayTotals(day);
-  state.dietDays[state.currentDate] = day;
+  state.dietDays[dateStr] = day;
   commitDietDays();
 }
 
+// ==================== 顶部同步状态 & 显式同步弹窗 ====================
+
 function renderSyncPill() {
-  const budget = computeDailyBudget(state.currentDate, state.fpCache, state.syncCfg);
+  const today = localTodayStr();
+  const budget = computeDailyBudget(today, state.fpCache, state.syncCfg);
   const dot = document.getElementById('syncDot');
   const txt = document.getElementById('syncPillText');
   const jumpBtn = document.getElementById('jumpFitBtn');
   if (jumpBtn) jumpBtn.href = buildFitJumpUrl(state.syncCfg);
+
   if (budget.linked) {
     dot.classList.add('linked');
-    txt.textContent = `${budget.dayLabel}${budget.burnKcal > 0 ? ` · 练${budget.burnKcal}` : ''}`;
+    txt.textContent = `已同步 · ${budget.dayLabel}`;
   } else {
     dot.classList.remove('linked');
-    txt.textContent = state.syncCfg.syncKey ? '待同步' : '4位口令同步';
+    txt.textContent = state.syncCfg.syncKey ? '点此拉取同步' : '4位口令同步';
   }
 }
 
-function renderDietView() {
-  renderSyncPill();
-  const budget = computeDailyBudget(state.currentDate, state.fpCache, state.syncCfg);
-  const day = getDayLog(state.currentDate);
-
-  // 日期标签
-  const today = localTodayStr();
-  const dateLbl = state.currentDate === today
-    ? `今天 · ${state.currentDate.slice(5)}`
-    : state.currentDate === addDaysIso(today, -1)
-      ? `昨天 · ${state.currentDate.slice(5)}`
-      : state.currentDate;
-  document.getElementById('currentDateLabel').textContent = dateLbl;
-
-  // 状态胶囊
-  const badge = document.getElementById('dayStatusBadge');
-  badge.textContent = budget.linked
-    ? `${budget.dayLabel}${budget.burnKcal > 0 ? ` · 训练消耗 ${budget.burnKcal} kcal` : ''}`
-    : '手动预算（点右上角联动）';
-
-  // 剩余热量
-  const remain = Math.round(budget.targetKcal - day.totalKcal);
-  const remainEl = document.getElementById('remainKcalVal');
-  remainEl.textContent = remain >= 0 ? remain : `+${Math.abs(remain)}`;
-  remainEl.classList.toggle('over', remain < 0);
-  document.getElementById('remainKcalSub').textContent = remain >= 0
-    ? `今日还可摄入 kcal · 已吃 ${day.totalKcal} / 目标 ${budget.targetKcal}`
-    : `已超出目标 kcal · 已吃 ${day.totalKcal} / 目标 ${budget.targetKcal}`;
-
-  // 三大营养素进度条
-  const pct = (v, t) => Math.min(100, Math.round((v / Math.max(1, t)) * 100));
-  document.getElementById('macroProText').textContent = `${Math.round(day.totalProtein)} / ${budget.targetProtein}g`;
-  document.getElementById('macroCarbText').textContent = `${Math.round(day.totalCarbs)} / ${budget.targetCarbs}g`;
-  document.getElementById('macroFatText').textContent = `${Math.round(day.totalFat)} / ${budget.targetFat}g`;
-  document.getElementById('macroProFill').style.width = pct(day.totalProtein, budget.targetProtein) + '%';
-  document.getElementById('macroCarbFill').style.width = pct(day.totalCarbs, budget.targetCarbs) + '%';
-  document.getElementById('macroFatFill').style.width = pct(day.totalFat, budget.targetFat) + '%';
-
-  // 餐次选中状态
-  document.querySelectorAll('#mealPills .meal-pill').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.meal === state.activeMeal);
-  });
-
-  // 餐单列表
-  const wrap = document.getElementById('mealListContainer');
-  if (!day.entries.length) {
-    wrap.innerHTML = `<div class="empty-quiet">今天还没记饮食～<br/>试试直接输入「楼下手擀面干重 80g，西兰花 150g」</div>`;
-    return;
-  }
-
-  const order = ['breakfast', 'lunch', 'dinner', 'snack'];
-  wrap.innerHTML = order.map(m => {
-    const list = day.entries.filter(e => e.mealType === m);
-    if (!list.length) return '';
-    const subKcal = Math.round(list.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-    return `
-      <div class="meal-group">
-        <div class="meal-group-head">
-          <span>${MEAL_LABELS[m]}</span>
-          <span>${subKcal} kcal</span>
-        </div>
-        ${list.map(e => `
-          <div class="entry-row" data-edit-entry="${e.id}">
-            <div class="entry-main">
-              <div class="entry-name">${escapeHTML(e.name)}</div>
-              <div class="entry-sub">
-                ${escapeHTML(e.weightModeLabel || '净重')} ${e.grams}g · 蛋白${Math.round(e.protein)}g 碳水${Math.round(e.carbs)}g 脂肪${Math.round(e.fat)}g
-                ${e.matched === false ? ' · <span style="color:var(--accent)">点此微调</span>' : ''}
-              </div>
-            </div>
-            <div class="entry-kcal">${e.kcal} kcal</div>
-          </div>
-        `).join('')}
-      </div>
-    `;
-  }).join('');
+function formatTimeHHMMSS(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
 
-function openEditEntryModal(entryId) {
-  const day = getDayLog(state.currentDate);
-  const entry = day.entries.find(e => e.id === entryId);
-  if (!entry) return;
+function updateSyncModalVisibility(forceManual = false) {
+  const key = document.getElementById('cfgSyncKey').value.trim();
+  const manualForm = document.getElementById('manualBudgetForm');
+  const toggleRow = document.getElementById('manualModeToggleRow');
 
-  document.getElementById('editEntryId').value = entry.id;
-  document.getElementById('editEntryName').value = entry.name;
-  document.getElementById('editEntryMode').value = entry.weightMode || 'cooked';
-  document.getElementById('editEntryGrams').value = entry.grams;
-  document.getElementById('editEntryKcal').value = entry.kcal;
-  document.getElementById('editEntryPro').value = entry.protein;
-  document.getElementById('editEntryCarb').value = entry.carbs;
-  document.getElementById('editEntryFat').value = entry.fat;
-
-  // 记住每100g基准，改克重时自动联动重算
-  const gramsInput = document.getElementById('editEntryGrams');
-  const per100 = entry.per100 || {
-    kcal: (entry.kcal / Math.max(1, entry.grams)) * 100,
-    protein: (entry.protein / Math.max(1, entry.grams)) * 100,
-    carbs: (entry.carbs / Math.max(1, entry.grams)) * 100,
-    fat: (entry.fat / Math.max(1, entry.grams)) * 100
-  };
-  gramsInput.oninput = () => {
-    const g = Number(gramsInput.value) || 0;
-    const f = g / 100;
-    document.getElementById('editEntryKcal').value = Math.round(per100.kcal * f);
-    document.getElementById('editEntryPro').value = Number((per100.protein * f).toFixed(1));
-    document.getElementById('editEntryCarb').value = Number((per100.carbs * f).toFixed(1));
-    document.getElementById('editEntryFat').value = Number((per100.fat * f).toFixed(1));
-  };
-
-  document.getElementById('editEntryModal').classList.add('open');
-}
-
-// ==================== 找菜谱（极简去噪版） ====================
-
-function normalizeIng(term) {
-  const cleaned = term.trim().toLowerCase();
-  if (!cleaned) return '';
-  for (const [alias, canonical] of Object.entries(INGREDIENT_ALIASES)) {
-    if (cleaned === alias.toLowerCase()) return canonical;
-  }
-  return cleaned;
-}
-
-function getPlatformUrls(recipeOrQuery) {
-  const q = typeof recipeOrQuery === 'string'
-    ? recipeOrQuery
-    : (recipeOrQuery.videoQuery || `${recipeOrQuery.name} 减脂餐 做法`);
-  const enc = encodeURIComponent(q.trim());
-  return {
-    bili: `https://search.bilibili.com/all?keyword=${enc}`,
-    xhs: `https://www.xiaohongshu.com/search_result?keyword=${enc}`,
-    dy: `https://www.douyin.com/search/${enc}`
-  };
-}
-
-function getFilteredRecipes() {
-  const inputTerms = state.recipeQuery.split(/[\s,，、;；/+]+/).map(s => s.trim()).filter(Boolean);
-  const allTerms = Array.from(new Set([...state.selectedIngs, ...inputTerms]));
-
-  let results = RECIPES
-    .filter(r => {
-      if (state.category !== 'all' && r.category !== state.category) return false;
-      if (state.cookware !== 'all' && !r.cookwares.includes(state.cookware)) return false;
-      return true;
-    })
-    .map(r => {
-      const matched = [];
-      const missing = [];
-      r.ingredients.forEach(ing => {
-        const tLow = ing.toLowerCase();
-        const hit = allTerms.some(term => {
-          const norm = normalizeIng(term).toLowerCase();
-          return tLow.includes(norm) || norm.includes(tLow);
-        });
-        if (hit) matched.push(ing);
-        else missing.push(ing);
-      });
-
-      let textHit = 0;
-      if (inputTerms.length) {
-        const hay = `${r.name} ${r.categoryLabel} ${r.cookwares.join(' ')} ${r.ingredients.join(' ')}`.toLowerCase();
-        inputTerms.forEach(t => {
-          const norm = normalizeIng(t).toLowerCase();
-          if (hay.includes(t.toLowerCase()) || hay.includes(norm)) textHit += 1;
-          if ((t.includes('面') || t.includes('粉')) && r.category === 'noodle') textHit += 1;
-          if ((t.includes('饭') || t.includes('米')) && (r.category === 'rice' || r.category === 'ricecooker')) textHit += 1;
-          if ((t.includes('汤') || t.includes('锅')) && r.category === 'soup') textHit += 1;
-          if ((t.includes('早') || t.includes('燕麦') || t.includes('吐司')) && r.category === 'breakfast') textHit += 1;
-          if ((t.includes('凉拌') || t.includes('解馋')) && r.category === 'cold') textHit += 1;
-        });
-      }
-
-      const ratio = r.ingredients.length ? matched.length / r.ingredients.length : 0;
-      const score = matched.length * 10 + ratio * 8 + textHit * 6;
-      return { recipe: r, matched, missing, textHit, score };
-    });
-
-  if (allTerms.length) {
-    results = results.filter(x => x.matched.length > 0 || x.textHit > 0);
-  }
-
-  results.sort((a, b) => {
-    if (state.sortBy === 'cal-asc') return a.recipe.calories - b.recipe.calories;
-    if (state.sortBy === 'pro-desc') return b.recipe.protein - a.recipe.protein;
-    if (state.sortBy === 'time-asc') return a.recipe.time - b.recipe.time;
-    if (b.score !== a.score) return b.score - a.score;
-    return a.recipe.calories - b.recipe.calories;
-  });
-
-  return results;
-}
-
-function renderRecipeControls() {
-  // 分类条
-  document.getElementById('categoryStrip').innerHTML = CATEGORIES.map(c => `
-    <button class="cat-pill ${state.category === c.id ? 'active' : ''}" data-cat="${c.id}">${c.icon} ${c.label}</button>
-  `).join('');
-
-  // 厨具
-  const cws = ['all', ...COOKWARES];
-  document.getElementById('cookwareRow').innerHTML = cws.map(cw => `
-    <button class="f-chip ${state.cookware === cw ? 'active' : ''}" data-cw="${cw}">${cw === 'all' ? '全部厨具' : cw}</button>
-  `).join('');
-
-  // 快捷食材组
-  document.getElementById('quickIngGroupTabs').innerHTML = QUICK_INGREDIENTS.map((g, i) => `
-    <button class="f-chip ${i === state.activeQuickGroup ? 'active' : ''}" data-qgroup="${i}">${g.group}</button>
-  `).join('');
-  document.getElementById('quickIngChips').innerHTML = QUICK_INGREDIENTS[state.activeQuickGroup].items.map(ing => `
-    <button class="f-chip ${state.selectedIngs.includes(ing) ? 'active' : ''}" data-pick-ing="${ing}">${ing}</button>
-  `).join('');
-
-  // 已选食材条
-  const bar = document.getElementById('selectedIngsBar');
-  if (!state.selectedIngs.length) {
-    bar.style.display = 'none';
+  if (key.length >= 4 && !forceManual) {
+    // 输了 4 位口令：隐藏手动目标表单，只聚焦同步操作与结果！
+    manualForm.style.display = 'none';
+    toggleRow.style.display = 'block';
   } else {
-    bar.style.display = 'flex';
-    bar.innerHTML = state.selectedIngs.map(ing => `
-      <span class="ing-pill-active">${escapeHTML(ing)} <button data-rm-ing="${escapeHTML(ing)}" style="color:#fff">×</button></span>
-    `).join('') + `<button class="f-chip" id="clearIngsBtn">清空</button>`;
+    manualForm.style.display = 'flex';
+    toggleRow.style.display = 'none';
   }
-
-  document.getElementById('favCount').textContent = state.favorites.length;
-
-  // 全网三平台直搜链接
-  const qStr = ([...state.selectedIngs, state.recipeQuery].filter(Boolean).join(' ') || '减脂餐') + ' 减脂餐 做法';
-  const urls = getPlatformUrls(qStr);
-  document.getElementById('globalBiliLink').href = urls.bili;
-  document.getElementById('globalXhsLink').href = urls.xhs;
-  document.getElementById('globalDyLink').href = urls.dy;
 }
 
-function renderRecipeGrid() {
-  renderRecipeControls();
-  const items = getFilteredRecipes();
-  const hasQuery = state.selectedIngs.length > 0 || state.recipeQuery.trim().length > 0;
-  document.getElementById('recipeCountText').textContent = `找到 ${items.length} 道（总库 ${RECIPES.length} 道）`;
+function renderSyncReceipt(type, htmlMsg) {
+  const box = document.getElementById('syncFeedbackBox');
+  if (!htmlMsg) {
+    box.style.display = 'none';
+    return;
+  }
+  box.style.display = 'block';
+  box.className = `sync-feedback ${type}`;
+  box.innerHTML = htmlMsg;
+}
 
-  const grid = document.getElementById('recipeGrid');
-  if (!items.length) {
-    const urls = getPlatformUrls([...state.selectedIngs, state.recipeQuery].filter(Boolean).join(' ') + ' 减脂餐 做法');
-    grid.innerHTML = `
-      <div class="empty-quiet" style="grid-column: 1 / -1;">
-        <p style="margin-bottom:12px;">本地菜谱库暂无完全匹配，去全网直接搜这组食材：</p>
-        <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-          <a class="plat-link bili" href="${urls.bili}" target="_blank" rel="noopener">📺 B站</a>
-          <a class="plat-link xhs" href="${urls.xhs}" target="_blank" rel="noopener">📕 小红书</a>
-          <a class="plat-link dy" href="${urls.dy}" target="_blank" rel="noopener">🎵 抖音</a>
-        </div>
-      </div>
-    `;
+function openSyncModal() {
+  document.getElementById('cfgSyncKey').value = state.syncCfg.syncKey || '';
+  document.getElementById('cfgManualKcal').value = state.syncCfg.manualKcal || 1800;
+  document.getElementById('cfgManualPro').value = state.syncCfg.manualProtein || 120;
+  document.getElementById('cfgManualCarb').value = state.syncCfg.manualCarbs || 180;
+  document.getElementById('cfgManualFat').value = state.syncCfg.manualFat || 55;
+
+  updateSyncModalVisibility(false);
+
+  // 如果已有同步缓存，显式展示上次拉取成功的数据摘要
+  if (state.fpCache && state.fpCache.profile && state.syncCfg.syncKey.length >= 4) {
+    const today = localTodayStr();
+    const b = computeDailyBudget(today, state.fpCache, state.syncCfg);
+    const p = state.fpCache.profile;
+    const goalText = p.fitnessGoal === 'bulk' ? '增肌期' : p.fitnessGoal === 'maintain' ? '维持期' : '减脂期';
+    const aiText = (b.aiConfig && b.aiConfig.enabled && b.aiConfig.apiKey) ? 'AI 已就绪' : 'AI 未开启';
+    renderSyncReceipt(
+      'ok',
+      `<strong>✅ 已同步 FitPulse（${formatTimeHHMMSS(state.fpCache.syncedAt)}）</strong><br/>` +
+      `体重 ${p.weightKg || '-'}kg · ${goalText} · 今日 <b>${b.dayLabel}</b>（目标 ${b.targetKcal} kcal）<br/>` +
+      `今日训练消耗 ${b.burnKcal} kcal · ${aiText}`
+    );
+  } else {
+    renderSyncReceipt('', '');
+  }
+
+  document.getElementById('syncModal').classList.add('open');
+}
+
+async function runExplicitSync(fromModal = true) {
+  const key = fromModal
+    ? document.getElementById('cfgSyncKey').value.trim()
+    : (state.syncCfg.syncKey || '').trim();
+
+  if (key.length < 4) {
+    if (fromModal) renderSyncReceipt('err', '❌ 请输入至少 4 位数字口令后再拉取同步。');
     return;
   }
 
-  grid.innerHTML = items.map(({ recipe: r, matched, missing }) => {
-    let matchTag = '';
-    if (hasQuery && matched.length > 0) {
-      matchTag = missing.length === 0
-        ? `<span class="match-tag">直接开做</span>`
-        : `<span class="match-tag">${matched.length}/${r.ingredients.length}</span>`;
+  state.syncCfg.syncKey = key;
+  state.syncCfg.workerUrl = state.syncCfg.workerUrl || FIT_SITE_URL;
+  saveSyncConfig(state.syncCfg);
+  if (fromModal) {
+    updateSyncModalVisibility(false);
+    renderSyncReceipt('loading', '⏳ 正在连接 fit.zovoel.me 拉取你的训练档案、今日预算与饮食记录...');
+  }
+
+  const fpRes = await pullFitPulseSync(state.syncCfg);
+  if (!fpRes.ok) {
+    if (fromModal) {
+      renderSyncReceipt('err', `<strong>❌ 拉取失败</strong><br/>${escapeHTML(fpRes.message)}<br/><small>请确认你在 fit.zovoel.me 已用同一口令「上传备份」。</small>`);
     }
+    renderSyncPill();
+    return;
+  }
+
+  state.fpCache = loadFitPulseCache();
+  const dietRes = await pullDietFromCloud(state.syncCfg);
+  if (dietRes.ok && dietRes.days) {
+    for (const [d, remoteDay] of Object.entries(dietRes.days)) {
+      const localDay = state.dietDays[d];
+      if (!localDay || (remoteDay.updatedAt || 0) > (localDay.updatedAt || 0)) {
+        state.dietDays[d] = remoteDay;
+      }
+    }
+    saveDietDays(state.dietDays);
+  }
+
+  const today = localTodayStr();
+  const b = computeDailyBudget(today, state.fpCache, state.syncCfg);
+  const p = state.fpCache.profile || {};
+  const goalText = p.fitnessGoal === 'bulk' ? '增肌期' : p.fitnessGoal === 'maintain' ? '维持期' : '减脂期';
+  const aiText = (b.aiConfig && b.aiConfig.enabled && b.aiConfig.apiKey) ? 'AI 已就绪' : 'AI 未开启';
+
+  if (fromModal) {
+    renderSyncReceipt(
+      'ok',
+      `<strong>✅ 拉取成功！（${formatTimeHHMMSS(Date.now())}）</strong><br/>` +
+      `体重 ${p.weightKg || '-'}kg · ${goalText} · 今日 <b>${b.dayLabel}</b>（目标 ${b.targetKcal} kcal）<br/>` +
+      `今日训练消耗 ${b.burnKcal} kcal · ${aiText}`
+    );
+  }
+
+  renderSyncPill();
+  renderCurrentFlowStage();
+}
+
+// ==================== 本周计划：三步流转渲染 ====================
+
+function renderStepper() {
+  const order = ['pick', 'shop', 'execute'];
+  const curIdx = order.indexOf(state.flow.stage);
+  document.querySelectorAll('#flowStepper .step-pill').forEach(btn => {
+    const idx = order.indexOf(btn.dataset.stage);
+    btn.classList.toggle('active', idx === curIdx);
+    btn.classList.toggle('done', idx < curIdx);
+  });
+}
+
+function renderCurrentFlowStage() {
+  renderSyncPill();
+  renderStepper();
+
+  document.getElementById('stagePick').style.display = state.flow.stage === 'pick' ? '' : 'none';
+  document.getElementById('stageShop').style.display = state.flow.stage === 'shop' ? '' : 'none';
+  document.getElementById('stageExecute').style.display = state.flow.stage === 'execute' ? '' : 'none';
+
+  if (state.flow.stage === 'pick') renderStagePick();
+  else if (state.flow.stage === 'shop') renderStageShop();
+  else renderStageExecute();
+}
+
+// ---------- Step 1: 视觉挑本周菜 ----------
+function renderStagePick() {
+  const budgetSel = document.getElementById('pickBudgetSelect');
+  if (budgetSel && state.flow.weeklyBudgetYuan) budgetSel.value = String(state.flow.weeklyBudgetYuan);
+
+  const cats = CATEGORIES.filter(c => c.id !== 'sauce');
+  document.getElementById('pickCatStrip').innerHTML = cats.map(c => `
+    <button class="cat-pill ${state.pickCategory === c.id ? 'active' : ''}" data-pick-cat="${c.id}">${c.icon} ${c.label}</button>
+  `).join('');
+
+  const all = getAllCatalogRecipes(state.flow).filter(r => r.category !== 'sauce');
+  const list = state.pickCategory === 'all' ? all : all.filter(r => r.category === state.pickCategory);
+  const pickedSet = new Set(state.flow.pickedIds);
+
+  document.getElementById('pickGrid').innerHTML = list.map(r => {
+    const isPicked = pickedSet.has(r.id);
     return `
-      <article class="r-card" data-open-recipe="${r.id}">
-        <div class="r-card-head">
-          <div class="r-title">${escapeHTML(r.name)}</div>
-          ${matchTag}
+      <article class="v-card ${isPicked ? 'picked' : ''}" data-toggle-pick="${r.id}">
+        <div class="v-img-wrap">
+          <img src="${getRecipeImage(r)}" alt="${escapeHTML(r.name)}" loading="lazy" />
+          <span class="v-check-badge">${isPicked ? '✓' : '+'}</span>
         </div>
-        <div class="r-meta"><b>${r.calories} kcal</b> · 蛋白 ${r.protein}g · ${r.time}分钟</div>
-        <div class="r-ings">
-          ${r.ingredients.map(ing => `<span class="r-ing ${hasQuery && matched.includes(ing) ? 'owned' : ''}">${escapeHTML(ing)}</span>`).join('')}
+        <div class="v-body">
+          <div class="v-title">${escapeHTML(r.name)}</div>
+          <div class="v-meta">
+            <span><b>${r.calories} kcal</b> · 蛋白${r.protein}g</span>
+            <button type="button" class="text-btn" data-open-detail="${r.id}" onclick="event.stopPropagation()">做法</button>
+          </div>
+          <div class="v-ings">${r.ingredients.map(escapeHTML).join(' · ')}</div>
         </div>
       </article>
     `;
   }).join('');
+
+  // 底部悬浮汇总
+  const pickedRecipes = getPickedRecipes(state.flow);
+  const frag = analyzeIngredientFragmentation(pickedRecipes, state.customPrices);
+  const sumEl = document.getElementById('pickSummaryText');
+  if (!pickedRecipes.length) {
+    sumEl.textContent = '点选上方菜品图片，或点「✨ 帮我智能预选」';
+  } else {
+    const warn = (frag.tooManyVegs || frag.tooManyMeats) ? '（种类偏多，下一步可一键优化）' : '';
+    sumEl.textContent = `已选 ${pickedRecipes.length} 道 · ${frag.vegCount} 种蔬菜 / ${frag.meatCount} 种肉${warn}`;
+  }
 }
 
+// ---------- Step 2: 智能收敛替菜 & 核对买菜清单 ----------
+function renderStageShop() {
+  const pickedRecipes = getPickedRecipes(state.flow);
+  const frag = analyzeIngredientFragmentation(pickedRecipes, state.customPrices);
+
+  // 1. 智能替菜收敛卡片
+  const adviceEl = document.getElementById('smartAdviceContainer');
+  if ((frag.tooManyVegs || frag.tooManyMeats) && frag.suggestions.length > 0) {
+    adviceEl.innerHTML = `
+      <div class="advice-card">
+        <div class="advice-head">
+          💡 智能买菜提醒：你选了 ${frag.vegCount} 种蔬菜、${frag.meatCount} 种肉，种类有点分散容易吃不完浪费！建议替换：
+        </div>
+        ${frag.suggestions.map(s => `
+          <div class="advice-item">
+            <div class="advice-text">${escapeHTML(s.reason)}</div>
+            <button class="btn btn-primary" data-apply-swap-from="${s.fromId}" data-apply-swap-to="${s.toId}">一键替换</button>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } else if (pickedRecipes.length > 0) {
+    adviceEl.innerHTML = `
+      <div class="sync-feedback ok" style="margin-bottom:14px;">
+        ✅ <strong>食材结构很合理！</strong>本周共 ${frag.vegCount} 种蔬菜、${frag.meatCount} 种肉类，复用率高不易浪费。
+      </div>
+    `;
+  } else {
+    adviceEl.innerHTML = '';
+  }
+
+  // 2. 已选菜品小览
+  document.getElementById('shopPickedTitle').textContent = `本周已选菜品（${pickedRecipes.length} 道）`;
+  document.getElementById('shopPickedChips').innerHTML = pickedRecipes.map(r => `
+    <span class="f-chip" style="display:inline-flex; align-items:center; gap:5px;">
+      <span style="cursor:pointer;" data-open-detail="${r.id}">${escapeHTML(r.name)}</span>
+      <button data-remove-picked="${r.id}" style="color:var(--ink-light);">×</button>
+    </span>
+  `).join('');
+
+  // 3. 分类小象买菜清单
+  const { groups, totalCost } = buildGroceryFromPicked(pickedRecipes, state.flow.extraGroceries, state.customPrices);
+  const budgetYuan = state.flow.weeklyBudgetYuan || 150;
+  const isOver = totalCost > budgetYuan * 1.08;
+
+  document.getElementById('shopGroceryCard').innerHTML = `
+    <div class="card-head-row" style="margin-bottom: 6px;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="section-title">🛒 本周买菜清单（小象参考价）</span>
+        <span class="cost-badge ${isOver ? 'over' : ''}">预计 ¥${totalCost} / 预算 ¥${budgetYuan}</span>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <button class="f-chip" id="openPriceCalibBtn">🏷️ 粘贴小象订单校准</button>
+        <button class="f-chip" id="copyShopListBtn">📋 复制清单</button>
+      </div>
+    </div>
+    <p class="muted-tip" style="margin-bottom:10px;">点任意 <b>¥价格</b> 可直接改成本地小象特价；下面也可手动追加本周想顺手买的菜或水果。</p>
+    ${groups.map(g => `
+      <div class="grocery-group">
+        <div class="filter-label">${g.title}</div>
+        <div class="grocery-grid">
+          ${g.items.map(it => `
+            <div class="grocery-item">
+              <label style="display:flex; align-items:center; gap:6px; flex:1; cursor:pointer; min-width:0;">
+                <input type="checkbox" data-gcheck="${escapeHTML(it.name)}" ${state.groceryChecked[it.name] ? 'checked' : ''} />
+                <span>${escapeHTML(it.name)}</span>
+                <span class="grocery-hint">${escapeHTML(it.hint)}</span>
+              </label>
+              <button type="button" class="price-pill" data-edit-price="${escapeHTML(it.name)}" data-cur-price="${it.unitPrice}" data-unit-lbl="${escapeHTML(it.unitLabel)}">¥${it.estYuan}</button>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `).join('')}
+    <div class="input-row" style="margin-top: 14px;">
+      <input type="text" id="extraGroceryInput" class="clean-input" placeholder="手动加一条要买的菜（如：苹果、无糖酸奶、蒜）..." />
+      <button type="button" class="btn btn-ghost" id="addExtraGroceryBtn">＋ 加进清单</button>
+    </div>
+  `;
+}
+
+// ---------- Step 3: 今日与后两天执行视图 ----------
+function ensureScheduleExists() {
+  if (!state.flow.schedule || !Array.isArray(state.flow.schedule.days) || !state.flow.schedule.days.length) {
+    const picked = getPickedRecipes(state.flow);
+    state.flow.schedule = buildScheduleFromPicked(picked, localTodayStr(), state.fpCache, state.syncCfg);
+    saveFlowState(state.flow);
+  }
+}
+
+function renderStageExecute() {
+  ensureScheduleExists();
+  const sched = state.flow.schedule;
+  const todayStr = localTodayStr();
+
+  // 找到今天在 7 天计划里的下标（若今天在计划内，则显示 今天/明天/后天；否则按 0/1/2）
+  let todayIdx = sched.days.findIndex(d => d.date === todayStr);
+  if (todayIdx < 0) todayIdx = 0;
+
+  const activeIdx = Math.min(sched.days.length - 1, Math.max(0, todayIdx + state.execDayOffset));
+  const activeDay = sched.days[activeIdx];
+  const budget = computeDailyBudget(activeDay.date, state.fpCache, state.syncCfg);
+  const dayLog = getDayLog(activeDay.date);
+
+  // 1. 今天 / 明天 / 后天 切换胶囊
+  const labels = ['今天', '明天', '后天'];
+  document.getElementById('execDayTabs').innerHTML = [0, 1, 2].map(offset => {
+    const idx = todayIdx + offset;
+    if (idx >= sched.days.length) return '';
+    return `<button class="day-tab ${state.execDayOffset === offset ? 'active' : ''}" data-exec-offset="${offset}">${labels[offset]} · ${sched.days[idx].date.slice(5)}</button>`;
+  }).join('') + `<button class="day-tab ${state.showFullWeek ? 'active' : ''}" id="toggleFullWeekBtn">${state.showFullWeek ? '收起整周' : '整周 7 天'}</button>`;
+
+  // 2. 今日预算与进度条
+  document.getElementById('execDayBadge').textContent = budget.linked
+    ? `${budget.dayLabel}${budget.burnKcal > 0 ? ` · 练消耗 ${budget.burnKcal} kcal` : ''}`
+    : `目标 ${budget.targetKcal} kcal`;
+
+  const remain = Math.round(budget.targetKcal - dayLog.totalKcal);
+  const remainEl = document.getElementById('execRemainNum');
+  remainEl.textContent = remain >= 0 ? remain : `+${Math.abs(remain)}`;
+  remainEl.classList.toggle('over', remain < 0);
+  document.getElementById('execRemainSub').textContent = remain >= 0
+    ? `还可摄入 kcal · 已吃 ${dayLog.totalKcal} / 目标 ${budget.targetKcal}`
+    : `已超出目标 kcal · 已吃 ${dayLog.totalKcal} / 目标 ${budget.targetKcal}`;
+
+  const pct = (v, t) => Math.min(100, Math.round((v / Math.max(1, t)) * 100));
+  document.getElementById('execProText').textContent = `${Math.round(dayLog.totalProtein)}/${budget.targetProtein}g`;
+  document.getElementById('execCarbText').textContent = `${Math.round(dayLog.totalCarbs)}/${budget.targetCarbs}g`;
+  document.getElementById('execFatText').textContent = `${Math.round(dayLog.totalFat)}/${budget.targetFat}g`;
+  document.getElementById('execProFill').style.width = pct(dayLog.totalProtein, budget.targetProtein) + '%';
+  document.getElementById('execCarbFill').style.width = pct(dayLog.totalCarbs, budget.targetCarbs) + '%';
+  document.getElementById('execFatFill').style.width = pct(dayLog.totalFat, budget.targetFat) + '%';
+
+  // 3. 整周 7 天折叠预览
+  const fw = document.getElementById('fullWeekDrawer');
+  if (state.showFullWeek) {
+    fw.style.display = '';
+    fw.innerHTML = `<div class="filter-label" style="margin-bottom:8px;">本周 7 天总览（点击某天直接查看）</div>` +
+      sched.days.map((d, i) => `
+        <div class="extra-entry-row" style="cursor:pointer;" data-jump-day-idx="${i}">
+          <span><b>${escapeHTML(d.title)}</b> · ${d.meals.map(m => escapeHTML(m.name)).join(' / ')}</span>
+          <span class="muted-tip">${d.meals.reduce((s, m) => s + m.kcal, 0)} kcal</span>
+        </div>
+      `).join('');
+  } else {
+    fw.style.display = 'none';
+  }
+
+  // 4. 当天三餐视觉执行卡片（完美复刻 / 自定义克重）
+  document.getElementById('execMealCards').innerHTML = activeDay.meals.map(m => {
+    const isDone = m.status === 'perfect' || m.status === 'custom';
+    return `
+      <article class="exec-meal-card ${isDone ? 'done' : ''}">
+        <img class="exec-img" src="${m.image || 'images/rice-chicken.jpg'}" alt="${escapeHTML(m.name)}" data-open-detail="${m.recipeId || ''}" />
+        <div class="exec-body">
+          <div class="exec-top">
+            <div>
+              <div><span class="meal-badge">${MEAL_LABELS[m.mealType]}</span><span class="exec-title" data-open-detail="${m.recipeId || ''}">${escapeHTML(m.name)}</span></div>
+              <div class="exec-meta">标准 ${m.kcal} kcal · 蛋白 ${m.protein}g · 碳水 ${m.carbs}g · 脂肪 ${m.fat}g</div>
+              ${m.portionNote ? `<div class="exec-note">💡 ${escapeHTML(m.portionNote)}</div>` : ''}
+            </div>
+            <button class="text-btn" data-open-detail="${m.recipeId || ''}">看做法 →</button>
+          </div>
+          <div class="exec-actions">
+            ${isDone
+              ? `<span class="done-stamp">✅ ${m.status === 'perfect' ? '已完美复刻' : '已按自定义克重记账'}（${m.loggedKcal} kcal）</span>
+                 <button class="f-chip" data-open-cw-day="${activeIdx}" data-open-cw-meal="${m.id}">重新调整克重</button>`
+              : `<button class="btn btn-primary" data-perfect-day="${activeIdx}" data-perfect-meal="${m.id}">✅ 完美复刻 (${m.kcal} kcal)</button>
+                 <button class="btn btn-ghost" data-open-cw-day="${activeIdx}" data-open-cw-meal="${m.id}">⚖️ 自定义克重</button>`
+            }
+          </div>
+        </div>
+      </article>
+    `;
+  }).join('');
+
+  // 5. 今日额外饮食记录
+  const extraEntries = dayLog.entries.filter(e => !e.planMealId);
+  const extraListEl = document.getElementById('extraDietList');
+  if (!extraEntries.length) {
+    extraListEl.innerHTML = `<div class="muted-tip">暂无额外加餐或外卖记录</div>`;
+  } else {
+    extraListEl.innerHTML = extraEntries.map(e => `
+      <div class="extra-entry-row">
+        <span><b>${escapeHTML(e.name)}</b> <small class="muted-tip">${escapeHTML(e.weightModeLabel || '净重')} ${e.grams}g</small></span>
+        <span><b>${e.kcal} kcal</b> <button data-del-extra="${e.id}" style="color:var(--ink-light); margin-left:6px;">×</button></span>
+      </div>
+    `).join('');
+  }
+}
+
+// ==================== 自定义克重弹窗 ====================
+
+function openCustomWeightModal(dayIdx, mealId) {
+  const day = state.flow.schedule.days[dayIdx];
+  const meal = day && day.meals.find(m => m.id === mealId);
+  if (!meal) return;
+
+  state.cwContext = { dayIdx, mealId };
+  document.getElementById('cwTitle').textContent = `自定义克重 · ${meal.name}`;
+  const r = getAllCatalogRecipes(state.flow).find(x => x.id === meal.recipeId);
+  const preset = r && r.ingredientAmounts && r.ingredientAmounts.length
+    ? r.ingredientAmounts.join('，')
+    : `${meal.name} 1份`;
+
+  const input = document.getElementById('cwInput');
+  input.value = preset;
+  updateCustomWeightPreview();
+  document.getElementById('customWeightModal').classList.add('open');
+}
+
+function updateCustomWeightPreview() {
+  const txt = document.getElementById('cwInput').value.trim();
+  const prev = document.getElementById('cwPreview');
+  if (!txt) { prev.textContent = '输入食物和克重后实时预览热量...'; return; }
+  const items = parseFoodInput(txt);
+  const sumKcal = items.reduce((s, x) => s + x.kcal, 0);
+  const sumPro = items.reduce((s, x) => s + x.protein, 0);
+  const sumCarb = items.reduce((s, x) => s + x.carbs, 0);
+  const sumFat = items.reduce((s, x) => s + x.fat, 0);
+  prev.innerHTML = `<strong>实时预览：共 ${sumKcal} kcal</strong>（蛋白 ${Math.round(sumPro)}g · 碳水 ${Math.round(sumCarb)}g · 脂肪 ${Math.round(sumFat)}g）<br/>` +
+    items.map(x => `${escapeHTML(x.name)} ${x.weightModeLabel}${x.grams}g (${x.kcal}kcal)`).join(' + ');
+}
+
+// ==================== 菜谱详情弹窗 ====================
+
 function openRecipeDetail(id) {
-  const r = RECIPES.find(x => x.id === id);
+  const r = getAllCatalogRecipes(state.flow).find(x => x.id === id);
   if (!r) return;
   const urls = getPlatformUrls(r);
-  const isFav = state.favorites.includes(r.id);
+  const isPicked = state.flow.pickedIds.includes(r.id);
 
+  document.getElementById('detailHeroImg').src = getRecipeImage(r);
   document.getElementById('detailTitle').textContent = r.name;
-  document.getElementById('detailMeta').textContent = `${r.calories} kcal · 蛋白 ${r.protein}g · 碳水 ${r.carbs}g · 脂肪 ${r.fat}g · ${r.cookwares.join('/')} · ${r.time}分钟`;
+  document.getElementById('detailMeta').textContent = `${r.calories} kcal · 蛋白 ${r.protein}g · 碳水 ${r.carbs}g · 脂肪 ${r.fat}g · ${(r.cookwares || []).join('/')} · ${r.time || 15}分钟`;
 
   const ings = (r.ingredientAmounts && r.ingredientAmounts.length) ? r.ingredientAmounts : r.ingredients;
   document.getElementById('detailBody').innerHTML = `
     <div>
-      <div class="filter-label">食材与用量</div>
+      <div class="filter-label">准备食材</div>
       <div class="chip-row">${ings.map(i => `<span class="f-chip">${escapeHTML(i)}</span>`).join('')}</div>
     </div>
     ${r.seasonings && r.seasonings.length ? `<div><div class="filter-label">调料</div><p class="muted-tip">${r.seasonings.map(escapeHTML).join(' · ')}</p></div>` : ''}
     <div>
       <div class="filter-label">做法步骤</div>
       <ol class="detail-list">
-        ${r.steps.map((s, idx) => `<li><span class="step-dot">${idx + 1}</span><span>${escapeHTML(s)}</span></li>`).join('')}
+        ${(r.steps || ['少油少盐快炒或蒸煮即可']).map((s, idx) => `<li><span class="step-dot">${idx + 1}</span><span>${escapeHTML(s)}</span></li>`).join('')}
       </ol>
     </div>
     ${r.tip ? `<div class="tip-note">💡 ${escapeHTML(r.tip)}</div>` : ''}
     <div>
       <div class="filter-label">看视频教程</div>
       <div class="chip-row">
-        <a class="plat-link bili" href="${urls.bili}" target="_blank" rel="noopener">📺 B站视频</a>
+        <a class="plat-link bili" href="${urls.bili}" target="_blank" rel="noopener">📺 B站</a>
         <a class="plat-link xhs" href="${urls.xhs}" target="_blank" rel="noopener">📕 小红书</a>
         <a class="plat-link dy" href="${urls.dy}" target="_blank" rel="noopener">🎵 抖音</a>
       </div>
@@ -429,22 +575,22 @@ function openRecipeDetail(id) {
   `;
 
   document.getElementById('detailFooter').innerHTML = `
-    <button class="btn btn-ghost" id="detailFavBtn">${isFav ? '❤️ 已收藏' : '🤍 收藏'}</button>
-    <button class="btn btn-primary" id="logRecipeToDietBtn">＋ 记入今日${MEAL_LABELS[state.activeMeal]}</button>
+    <button class="btn btn-ghost" id="detailPickToggleBtn">${isPicked ? '✓ 已在本周菜池' : '＋ 加入本周菜池'}</button>
+    <button class="btn btn-primary" id="detailLogTodayBtn">＋ 直接记入今日饮食</button>
   `;
 
-  document.getElementById('detailFavBtn').onclick = () => {
-    const idx = state.favorites.indexOf(r.id);
-    if (idx >= 0) state.favorites.splice(idx, 1);
-    else state.favorites.push(r.id);
-    saveJSON(STORAGE_FAVS, state.favorites);
+  document.getElementById('detailPickToggleBtn').onclick = () => {
+    const idx = state.flow.pickedIds.indexOf(r.id);
+    if (idx >= 0) state.flow.pickedIds.splice(idx, 1);
+    else state.flow.pickedIds.push(r.id);
+    saveFlowState(state.flow);
     openRecipeDetail(r.id);
-    renderRecipeControls();
+    if (state.mainTab === 'flow') renderCurrentFlowStage();
   };
 
-  document.getElementById('logRecipeToDietBtn').onclick = () => {
-    addDietEntries([{
-      id: 'diet-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+  document.getElementById('detailLogTodayBtn').onclick = () => {
+    logEntriesToDate(localTodayStr(), [{
+      id: 'diet-' + Date.now(),
       name: r.name,
       weightMode: 'serving',
       weightModeLabel: '1份菜谱',
@@ -455,576 +601,516 @@ function openRecipeDetail(id) {
       fat: r.fat,
       matched: true,
       source: 'recipe'
-    }], state.activeMeal);
+    }], 'lunch');
     closeModal('detailModal');
-    showToast(`已记入今日${MEAL_LABELS[state.activeMeal]}（+${r.calories} kcal）`);
+    showToast(`已记入今日饮食（+${r.calories} kcal）`);
+    if (state.flow.stage === 'execute') renderStageExecute();
   };
 
   document.getElementById('detailModal').classList.add('open');
 }
 
-function openFavModal() {
-  const body = document.getElementById('favBody');
-  const favRecipes = state.favorites.map(id => RECIPES.find(r => r.id === id)).filter(Boolean);
-  if (!favRecipes.length) {
-    body.innerHTML = `<div class="empty-quiet">还没有收藏菜谱，点开任意菜谱即可收藏并汇总买菜清单。</div>`;
-  } else {
-    const map = new Map();
-    favRecipes.forEach(r => r.ingredients.forEach(ing => map.set(ing, (map.get(ing) || 0) + 1)));
-    body.innerHTML = `
-      <div>
-        <div class="filter-label">已收藏（${favRecipes.length} 道）</div>
-        ${favRecipes.map(r => `
-          <div class="entry-row" data-jump-recipe="${r.id}">
-            <span class="entry-name">${escapeHTML(r.name)}</span>
-            <span class="entry-sub">${r.calories} kcal</span>
-          </div>
-        `).join('')}
-      </div>
-      <div>
-        <div class="filter-label">🛒 合并买菜清单</div>
-        <div class="chip-row">
-          ${Array.from(map.entries()).map(([ing, c]) => `<span class="f-chip">${escapeHTML(ing)}${c > 1 ? ` ×${c}` : ''}</span>`).join('')}
-        </div>
-      </div>
-    `;
-    body.querySelectorAll('[data-jump-recipe]').forEach(el => {
-      el.onclick = () => {
-        closeModal('favModal');
-        openRecipeDetail(el.dataset.jumpRecipe);
-      };
-    });
+// ==================== 独立「找菜谱」页 ====================
+
+function normalizeIng(term) {
+  const cleaned = term.trim().toLowerCase();
+  if (!cleaned) return '';
+  for (const [alias, canonical] of Object.entries(INGREDIENT_ALIASES)) {
+    if (cleaned === alias.toLowerCase()) return canonical;
   }
-  document.getElementById('favModal').classList.add('open');
+  return cleaned;
 }
 
-// ==================== 下周食谱 & 采购清单 ====================
+function renderRecipePage() {
+  document.getElementById('recipeCatStrip').innerHTML = CATEGORIES.map(c => `
+    <button class="cat-pill ${state.recipeCategory === c.id ? 'active' : ''}" data-rcat="${c.id}">${c.icon} ${c.label}</button>
+  `).join('');
 
-function renderWeekPlanView() {
-  const container = document.getElementById('weekPlanContainer');
-  const groceryEl = document.getElementById('weekGroceryContainer');
+  const cws = ['all', ...COOKWARES];
+  document.getElementById('cookwareRow').innerHTML = cws.map(cw => `
+    <button class="f-chip ${state.cookware === cw ? 'active' : ''}" data-cw="${cw}">${cw === 'all' ? '全部厨具' : cw}</button>
+  `).join('');
 
-  // 如果还没有生成过，自动用当前预算秒出一份下周食谱，打开就有内容！
-  if (!state.weekPlan) {
-    const start = getNextMondayIso(localTodayStr());
-    state.weekPlan = generateLocalWeekPlan({
-      startDate: start,
-      fpCache: state.fpCache,
-      syncCfg: state.syncCfg,
-      overrideKcal: 0,
-      weeklyBudgetYuan: 150,
-      excludeText: '',
-      cookwareFilter: 'all',
-      customPrices: state.customPrices
-    });
-    saveWeekPlan(state.weekPlan);
+  document.getElementById('quickIngTabs').innerHTML = QUICK_INGREDIENTS.map((g, i) => `
+    <button class="f-chip ${i === state.activeQuickGroup ? 'active' : ''}" data-qgroup="${i}">${g.group}</button>
+  `).join('');
+  document.getElementById('quickIngChips').innerHTML = QUICK_INGREDIENTS[state.activeQuickGroup].items.map(ing => `
+    <button class="f-chip ${state.selectedIngs.includes(ing) ? 'active' : ''}" data-pick-ing="${ing}">${ing}</button>
+  `).join('');
+
+  const bar = document.getElementById('selectedIngsBar');
+  if (!state.selectedIngs.length) {
+    bar.style.display = 'none';
+  } else {
+    bar.style.display = 'flex';
+    bar.innerHTML = state.selectedIngs.map(ing => `
+      <span class="f-chip active" style="display:inline-flex; gap:5px;">${escapeHTML(ing)} <button data-rm-ing="${escapeHTML(ing)}" style="color:#fff">×</button></span>
+    `).join('') + `<button class="f-chip" id="clearIngsBtn">清空</button>`;
   }
 
-  const plan = state.weekPlan;
-  const budgetInput = document.getElementById('planBudgetInput');
-  if (budgetInput && plan.weeklyBudgetYuan) budgetInput.value = plan.weeklyBudgetYuan;
-  const mealShort = { breakfast: '早', lunch: '午', dinner: '晚' };
+  const qStr = ([...state.selectedIngs, state.recipeQuery].filter(Boolean).join(' ') || '减脂餐') + ' 减脂餐 做法';
+  const urls = getPlatformUrls(qStr);
+  document.getElementById('globalBiliLink').href = urls.bili;
+  document.getElementById('globalXhsLink').href = urls.xhs;
+  document.getElementById('globalDyLink').href = urls.dy;
 
-  container.innerHTML = plan.days.map((day, dIdx) => {
-    const sumKcal = day.meals.reduce((s, m) => s + (m.kcal || 0), 0);
-    const sumPro = day.meals.reduce((s, m) => s + (m.protein || 0), 0);
+  const inputTerms = state.recipeQuery.split(/[\s,，、;；/+]+/).map(s => s.trim()).filter(Boolean);
+  const allTerms = Array.from(new Set([...state.selectedIngs, ...inputTerms]));
+
+  let results = getAllCatalogRecipes(state.flow)
+    .filter(r => {
+      if (state.recipeCategory !== 'all' && r.category !== state.recipeCategory) return false;
+      if (state.cookware !== 'all' && !(r.cookwares || []).includes(state.cookware)) return false;
+      return true;
+    })
+    .map(r => {
+      const matched = [];
+      const missing = [];
+      (r.ingredients || []).forEach(ing => {
+        const hit = allTerms.some(t => {
+          const norm = normalizeIng(t).toLowerCase();
+          return ing.toLowerCase().includes(norm) || norm.includes(ing.toLowerCase());
+        });
+        if (hit) matched.push(ing);
+        else missing.push(ing);
+      });
+      let textHit = 0;
+      if (inputTerms.length) {
+        const hay = `${r.name} ${r.categoryLabel} ${(r.ingredients || []).join(' ')}`.toLowerCase();
+        inputTerms.forEach(t => {
+          if (hay.includes(t.toLowerCase()) || hay.includes(normalizeIng(t).toLowerCase())) textHit++;
+          if (t.includes('面') && r.category === 'noodle') textHit++;
+          if (t.includes('饭') && (r.category === 'rice' || r.category === 'ricecooker')) textHit++;
+          if (t.includes('汤') && r.category === 'soup') textHit++;
+        });
+      }
+      const ratio = r.ingredients.length ? matched.length / r.ingredients.length : 0;
+      return { recipe: r, matched, missing, textHit, score: matched.length * 10 + ratio * 8 + textHit * 6 };
+    });
+
+  if (allTerms.length) results = results.filter(x => x.matched.length > 0 || x.textHit > 0);
+  results.sort((a, b) => {
+    if (state.sortBy === 'cal-asc') return a.recipe.calories - b.recipe.calories;
+    if (state.sortBy === 'pro-desc') return b.recipe.protein - a.recipe.protein;
+    if (state.sortBy === 'time-asc') return (a.recipe.time || 15) - (b.recipe.time || 15);
+    if (b.score !== a.score) return b.score - a.score;
+    return a.recipe.calories - b.recipe.calories;
+  });
+
+  document.getElementById('recipeCountText').textContent = `找到 ${results.length} 道（总库 ${RECIPES.length} 道）`;
+  const grid = document.getElementById('recipeGrid');
+  if (!results.length) {
+    grid.innerHTML = `<div class="muted-tip" style="grid-column:1/-1; text-align:center; padding:32px;">本地库暂无完全匹配，点「筛选食材」里的 B站/小红书/抖音 直接全网搜吧！</div>`;
+    return;
+  }
+
+  grid.innerHTML = results.map(({ recipe: r, matched, missing }) => {
+    const badge = allTerms.length && matched.length > 0
+      ? `<span class="v-match-badge">${missing.length === 0 ? '直接开做' : `命中 ${matched.length}/${r.ingredients.length}`}</span>`
+      : '';
     return `
-      <div class="plan-day-card">
-        <div class="plan-day-head">
-          <div class="plan-day-title">${escapeHTML(day.title)}</div>
-          <div class="plan-day-meta">
-            <span class="day-status" style="margin-right:6px;">${escapeHTML(day.dayLabel)}</span>
-            实配 <b>${sumKcal}</b> / 目标 ${day.targetKcal} kcal · 蛋白 ${sumPro}g
-          </div>
+      <article class="v-card" data-open-detail="${r.id}">
+        <div class="v-img-wrap">
+          <img src="${getRecipeImage(r)}" alt="${escapeHTML(r.name)}" loading="lazy" />
+          ${badge}
         </div>
-        ${day.meals.map(m => `
-          <div class="plan-meal-row">
-            <div class="plan-meal-left">
-              <span class="plan-meal-tag">${mealShort[m.mealType] || '餐'}</span>
-              <div style="min-width:0;">
-                <div class="plan-meal-name" data-plan-open="${m.recipeId || ''}" data-plan-name="${escapeHTML(m.name)}">${escapeHTML(m.name)}</div>
-                ${m.portionNote ? `<div class="plan-meal-note">${escapeHTML(m.portionNote)}</div>` : ''}
-              </div>
-            </div>
-            <div class="plan-meal-right">
-              <span class="plan-meal-cal">${m.kcal} kcal</span>
-              <button class="mini-icon-btn" data-swap-day="${dIdx}" data-swap-meal="${m.mealType}" title="换一道同热量菜">↻</button>
-              <button class="mini-icon-btn" data-log-day="${dIdx}" data-log-meal="${m.mealType}" title="一键记入今日饮食">＋</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
+        <div class="v-body">
+          <div class="v-title">${escapeHTML(r.name)}</div>
+          <div class="v-meta"><span><b>${r.calories} kcal</b> · 蛋白${r.protein}g</span><span>⏱ ${r.time || 15}分</span></div>
+          <div class="v-ings">${(r.ingredients || []).map(escapeHTML).join(' · ')}</div>
+        </div>
+      </article>
     `;
   }).join('');
-
-  // 渲染分类买菜采购清单（含小象超市参考价 & 点击改价 & 一键入库冰箱）
-  const { groups, totalCost } = buildWeeklyGroceryList(plan, state.customPrices);
-  if (!groups.length) {
-    groceryEl.innerHTML = '';
-    return;
-  }
-  const budgetYuan = Number(plan.weeklyBudgetYuan) || 150;
-  const isOverBudget = totalCost > budgetYuan * 1.05;
-
-  groceryEl.innerHTML = `
-    <div class="card">
-      <div class="plan-day-head" style="margin-bottom:6px;">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span class="plan-day-title">🛒 小象超市买菜清单</span>
-          <span class="cost-badge ${isOverBudget ? 'over' : ''}">预计 ¥${totalCost} / 预算 ¥${budgetYuan}</span>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="f-chip active" id="importToFridgeBtn" title="把已买或全部食材加入我的冰箱，去「找菜谱」直接看能做什么">🧊 买完入库冰箱</button>
-          <button class="f-chip" id="resetGroceryCheckBtn">重置勾选</button>
-        </div>
-      </div>
-      <p class="muted-tip">价格按小象超市日常规格估算；点击任意 <b>¥价格</b> 可直接改成你家附近小象仓的实时特价。</p>
-      ${groups.map(g => `
-        <div class="grocery-group">
-          <div class="filter-label">${g.title}</div>
-          <div class="grocery-grid">
-            ${g.items.map(item => {
-              const checked = Boolean(state.groceryChecked[item.name]);
-              return `
-                <div class="grocery-item">
-                  <label style="display:flex; align-items:center; gap:7px; flex:1; cursor:pointer; min-width:0;">
-                    <input type="checkbox" data-gcheck="${escapeHTML(item.name)}" ${checked ? 'checked' : ''} />
-                    <span style="truncate">${escapeHTML(item.name)}</span>
-                    <span class="grocery-hint">${escapeHTML(item.hint)}</span>
-                  </label>
-                  <button type="button" class="price-pill" data-edit-price="${escapeHTML(item.name)}" data-cur-price="${item.unitPrice}" data-unit-lbl="${escapeHTML(item.unitLabel)}" title="点击修改 ${escapeHTML(item.name)} (${escapeHTML(item.unitLabel)}) 的小象单价">¥${item.estYuan}</button>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      `).join('')}
-    </div>
-  `;
 }
 
-function buildPlainGroceryText(plan) {
-  const { groups, totalCost } = buildWeeklyGroceryList(plan, state.customPrices);
-  const lines = [`【下周小象买菜清单 · ${plan.startDate} 起 · 预计 ¥${totalCost}】`];
-  groups.forEach(g => {
-    lines.push(`\n${g.title}`);
-    g.items.forEach(it => lines.push(`- ${it.name}（${it.hint}）：约 ¥${it.estYuan}`));
-  });
-  return lines.join('\n');
-}
-
-// ==================== 同步与弹窗事件 ====================
-
-function closeModal(id) {
-  document.getElementById(id).classList.remove('open');
-}
-
-async function runCloudSync(notify = true) {
-  const cfg = state.syncCfg;
-  if (!cfg.workerUrl || cfg.syncKey.trim().length < 4) {
-    if (notify) showToast('请先填写 Worker 地址和同步口令');
-    return;
-  }
-  const fpRes = await pullFitPulseSync(cfg);
-  if (fpRes.ok) {
-    state.fpCache = loadFitPulseCache();
-  }
-  const dietRes = await pullDietFromCloud(cfg);
-  if (dietRes.ok && dietRes.days) {
-    // 按日期合并（较新的胜出）
-    for (const [d, remoteDay] of Object.entries(dietRes.days)) {
-      const localDay = state.dietDays[d];
-      if (!localDay || (remoteDay.updatedAt || 0) > (localDay.updatedAt || 0)) {
-        state.dietDays[d] = remoteDay;
-      }
-    }
-    saveDietDays(state.dietDays);
-  }
-  renderDietView();
-  if (notify) showToast(fpRes.ok ? '已与 FitPulse 双向同步完成' : fpRes.message);
-}
+// ==================== 全局事件绑定 ====================
 
 function initEvents() {
-  // 主 Tab 切换
+  // 顶栏 2 主入口
   document.querySelectorAll('[data-main-tab]').forEach(btn => {
-    btn.addEventListener('click', () => {
+    btn.onclick = () => {
       state.mainTab = btn.dataset.mainTab;
       document.querySelectorAll('[data-main-tab]').forEach(b => b.classList.toggle('active', b === btn));
-      document.getElementById('viewDiet').style.display = state.mainTab === 'diet' ? '' : 'none';
-      document.getElementById('viewPlan').style.display = state.mainTab === 'plan' ? '' : 'none';
+      document.getElementById('viewFlow').style.display = state.mainTab === 'flow' ? '' : 'none';
       document.getElementById('viewRecipe').style.display = state.mainTab === 'recipe' ? '' : 'none';
-      if (state.mainTab === 'plan') renderWeekPlanView();
-      if (state.mainTab === 'recipe') renderRecipeGrid();
-    });
-  });
-
-  // 预算档位快捷点击
-  document.querySelectorAll('[data-budget-preset]').forEach(btn => {
-    btn.onclick = () => {
-      document.getElementById('planBudgetInput').value = btn.dataset.budgetPreset;
-      document.getElementById('genLocalPlanBtn').click();
+      if (state.mainTab === 'flow') renderCurrentFlowStage();
+      else renderRecipePage();
     };
   });
 
-  // 周食谱生成与交互
-  document.getElementById('genLocalPlanBtn').onclick = () => {
-    const weeklyBudgetYuan = Number(document.getElementById('planBudgetInput').value) || 150;
-    const overrideKcal = Number(document.getElementById('planKcalInput').value) || 0;
-    const cookwareFilter = document.getElementById('planCookwareSelect').value;
-    const excludeText = document.getElementById('planExcludeInput').value.trim();
-    state.weekPlan = generateLocalWeekPlan({
-      startDate: getNextMondayIso(localTodayStr()),
-      fpCache: state.fpCache,
-      syncCfg: state.syncCfg,
-      overrideKcal,
-      weeklyBudgetYuan,
-      excludeText,
-      cookwareFilter,
-      customPrices: state.customPrices
-    });
-    state.groceryChecked = {};
-    saveWeekPlan(state.weekPlan);
-    saveGroceryChecked(state.groceryChecked);
-    renderWeekPlanView();
-    showToast(`已按 ¥${weeklyBudgetYuan} 预算生成下周食谱与小象买菜清单`);
+  // 顶部三步进度条
+  document.getElementById('flowStepper').onclick = e => {
+    const btn = e.target.closest('[data-stage]');
+    if (!btn) return;
+    const targetStage = btn.dataset.stage;
+    if (targetStage === 'shop' && !state.flow.pickedIds.length) {
+      showToast('先选几道本周想吃的菜，或者点「✨ 帮我智能预选」');
+      return;
+    }
+    state.flow.stage = targetStage;
+    saveFlowState(state.flow);
+    renderCurrentFlowStage();
   };
 
-  document.getElementById('genAiPlanBtn').onclick = async () => {
-    const weeklyBudgetYuan = Number(document.getElementById('planBudgetInput').value) || 150;
-    const overrideKcal = Number(document.getElementById('planKcalInput').value) || 0;
-    const cookwareFilter = document.getElementById('planCookwareSelect').value;
-    const excludeText = document.getElementById('planExcludeInput').value.trim();
-    const budget = computeDailyBudget(localTodayStr(), state.fpCache, state.syncCfg);
-    const btn = document.getElementById('genAiPlanBtn');
-    btn.disabled = true;
-    btn.textContent = 'AI 规划中...';
-    try {
-      state.weekPlan = await generateAiWeekPlan({
-        startDate: getNextMondayIso(localTodayStr()),
-        fpCache: state.fpCache,
-        syncCfg: state.syncCfg,
-        overrideKcal,
-        weeklyBudgetYuan,
-        excludeText,
-        cookwareFilter,
-        aiConfig: budget.aiConfig
-      });
-      state.groceryChecked = {};
-      saveWeekPlan(state.weekPlan);
-      saveGroceryChecked(state.groceryChecked);
-      renderWeekPlanView();
-      showToast(`✨ AI 已按 ¥${weeklyBudgetYuan} 预算定制下周食谱`);
-    } catch (err) {
-      showToast(err.message || 'AI 规划失败');
-    } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI 定制';
+  // 同步弹窗
+  document.getElementById('syncPillBtn').onclick = openSyncModal;
+  document.getElementById('cfgSyncKey').oninput = () => updateSyncModalVisibility(false);
+  document.getElementById('showManualFallbackBtn').onclick = () => updateSyncModalVisibility(true);
+  document.getElementById('pullNowBtn').onclick = () => runExplicitSync(true);
+  document.getElementById('manualBudgetForm').onsubmit = e => {
+    e.preventDefault();
+    state.syncCfg.manualKcal = Number(document.getElementById('cfgManualKcal').value) || 1800;
+    state.syncCfg.manualProtein = Number(document.getElementById('cfgManualPro').value) || 120;
+    state.syncCfg.manualCarbs = Number(document.getElementById('cfgManualCarb').value) || 180;
+    state.syncCfg.manualFat = Number(document.getElementById('cfgManualFat').value) || 55;
+    saveSyncConfig(state.syncCfg);
+    closeModal('syncModal');
+    renderCurrentFlowStage();
+    showToast('已保存本地手动预算');
+  };
+
+  // Step 1 事件
+  document.getElementById('pickBudgetSelect').onchange = e => {
+    state.flow.weeklyBudgetYuan = Number(e.target.value) || 150;
+    saveFlowState(state.flow);
+  };
+  document.getElementById('autoPreselectBtn').onclick = () => {
+    const budget = Number(document.getElementById('pickBudgetSelect').value) || 150;
+    state.flow.weeklyBudgetYuan = budget;
+    state.flow.pickedIds = smartPreselectForBudget(budget, state.customPrices);
+    saveFlowState(state.flow);
+    renderStagePick();
+    showToast(`已按 ¥${budget} 预算智能挑好 ${state.flow.pickedIds.length} 道高复用菜`);
+  };
+  document.getElementById('pickCatStrip').onclick = e => {
+    const p = e.target.closest('[data-pick-cat]');
+    if (p) { state.pickCategory = p.dataset.pickCat; renderStagePick(); }
+  };
+  document.getElementById('pickGrid').onclick = e => {
+    const detailBtn = e.target.closest('[data-open-detail]');
+    if (detailBtn) { openRecipeDetail(detailBtn.dataset.openDetail); return; }
+    const card = e.target.closest('[data-toggle-pick]');
+    if (!card) return;
+    const id = card.dataset.togglePick;
+    const idx = state.flow.pickedIds.indexOf(id);
+    if (idx >= 0) state.flow.pickedIds.splice(idx, 1);
+    else state.flow.pickedIds.push(id);
+    saveFlowState(state.flow);
+    renderStagePick();
+  };
+  document.getElementById('goToShopBtn').onclick = () => {
+    if (!state.flow.pickedIds.length) {
+      showToast('至少选 1 道菜，或点「✨ 帮我智能预选」');
+      return;
+    }
+    state.flow.stage = 'shop';
+    saveFlowState(state.flow);
+    renderCurrentFlowStage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // 自己加一道菜弹窗
+  document.getElementById('openCustomDishBtn').onclick = () => document.getElementById('customDishModal').classList.add('open');
+  document.getElementById('customDishForm').onsubmit = e => {
+    e.preventDefault();
+    const cat = document.getElementById('cdCategory').value;
+    const ings = document.getElementById('cdIngredients').value.split(/[\s,，、]+/).map(s => s.trim()).filter(Boolean);
+    const dish = {
+      id: 'user-' + Date.now(),
+      name: document.getElementById('cdName').value.trim(),
+      category: cat,
+      categoryLabel: '自选菜',
+      cookwares: ['炒锅'],
+      time: 15,
+      calories: Number(document.getElementById('cdCalories').value) || 420,
+      protein: 30, carbs: 42, fat: 12,
+      ingredients: ings,
+      ingredientAmounts: ings,
+      steps: ['按自己习惯少油少盐烹制即可。']
+    };
+    state.flow.customDishes.unshift(dish);
+    state.flow.pickedIds.unshift(dish.id);
+    saveFlowState(state.flow);
+    e.target.reset();
+    closeModal('customDishModal');
+    renderStagePick();
+    showToast(`已将「${dish.name}」加入本周菜池`);
+  };
+
+  // Step 2 事件
+  document.getElementById('backToPickBtn').onclick = () => {
+    state.flow.stage = 'pick';
+    saveFlowState(state.flow);
+    renderCurrentFlowStage();
+  };
+  document.getElementById('smartAdviceContainer').onclick = e => {
+    const btn = e.target.closest('[data-apply-swap-from]');
+    if (!btn) return;
+    const fromId = btn.dataset.applySwapFrom;
+    const toId = btn.dataset.applySwapTo;
+    state.flow.pickedIds = state.flow.pickedIds.map(id => id === fromId ? toId : id);
+    saveFlowState(state.flow);
+    renderStageShop();
+    showToast('已一键替换！买菜清单和总价已自动精简');
+  };
+  document.getElementById('shopPickedChips').onclick = e => {
+    const rm = e.target.closest('[data-remove-picked]');
+    if (rm) {
+      state.flow.pickedIds = state.flow.pickedIds.filter(id => id !== rm.dataset.removePicked);
+      saveFlowState(state.flow);
+      renderStageShop();
+      return;
+    }
+    const op = e.target.closest('[data-open-detail]');
+    if (op) openRecipeDetail(op.dataset.openDetail);
+  };
+  document.getElementById('shopGroceryCard').addEventListener('change', e => {
+    const cb = e.target.closest('[data-gcheck]');
+    if (cb) { state.groceryChecked[cb.dataset.gcheck] = cb.checked; saveGroceryChecked(state.groceryChecked); }
+  });
+  document.getElementById('shopGroceryCard').onclick = async e => {
+    if (e.target.id === 'addExtraGroceryBtn') {
+      const inp = document.getElementById('extraGroceryInput');
+      const items = inp.value.split(/[\s,，、]+/).map(s => s.trim()).filter(Boolean);
+      if (!items.length) return;
+      items.forEach(it => { if (!state.flow.extraGroceries.includes(it)) state.flow.extraGroceries.push(it); });
+      saveFlowState(state.flow);
+      renderStageShop();
+      showToast(`已添加 ${items.join('、')} 到买菜清单`);
+      return;
+    }
+    if (e.target.id === 'openPriceCalibBtn') {
+      document.getElementById('priceCalibModal').classList.add('open');
+      return;
+    }
+    if (e.target.id === 'copyShopListBtn') {
+      const { groups, totalCost } = buildGroceryFromPicked(getPickedRecipes(state.flow), state.flow.extraGroceries, state.customPrices);
+      const txt = [`【本周小象买菜清单 · 预计 ¥${totalCost}】`, ...groups.flatMap(g => [`\n${g.title}`, ...g.items.map(i => `- ${i.name} (${i.hint}) 约¥${i.estYuan}`)])].join('\n');
+      try { await navigator.clipboard.writeText(txt); showToast('买菜清单已复制'); } catch { showToast('复制失败'); }
+      return;
+    }
+    const pBtn = e.target.closest('[data-edit-price]');
+    if (pBtn) {
+      const name = pBtn.dataset.editPrice;
+      const cur = pBtn.dataset.curPrice;
+      const lbl = pBtn.dataset.unitLbl;
+      const val = prompt(`修改「${name} (${lbl})」小象单价（元）：`, cur);
+      if (val !== null && parseFloat(val) > 0) {
+        state.customPrices[name] = { unitPrice: Number(parseFloat(val).toFixed(1)), unitLabel: lbl };
+        saveCustomPrices(state.customPrices);
+        renderStageShop();
+      }
     }
   };
 
-  // 小象超市价格校准弹窗
-  document.getElementById('openPriceCalibBtn').onclick = () => {
-    document.getElementById('priceCalibModal').classList.add('open');
+  document.getElementById('confirmBoughtBtn').onclick = () => {
+    const picked = getPickedRecipes(state.flow);
+    state.flow.schedule = buildScheduleFromPicked(picked, localTodayStr(), state.fpCache, state.syncCfg);
+    state.flow.stage = 'execute';
+    state.execDayOffset = 0;
+    saveFlowState(state.flow);
+    renderCurrentFlowStage();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast('本周 7 天饮食计划已就绪！今天起开始打卡吧');
   };
+
+  // 小象价格 AI 校准
   document.getElementById('resetPricesBtn').onclick = () => {
-    state.customPrices = {};
-    saveCustomPrices({});
-    closeModal('priceCalibModal');
-    renderWeekPlanView();
-    showToast('已恢复默认小象参考价');
+    state.customPrices = {}; saveCustomPrices({}); closeModal('priceCalibModal'); renderStageShop(); showToast('已恢复默认参考价');
   };
   document.getElementById('runPriceCalibBtn').onclick = async () => {
     const raw = document.getElementById('xiaoxiangOrderInput').value.trim();
-    if (!raw) { showToast('请先粘贴小象订单或商品价格文本'); return; }
-    const budget = computeDailyBudget(localTodayStr(), state.fpCache, state.syncCfg);
+    if (!raw) return;
+    const b = computeDailyBudget(localTodayStr(), state.fpCache, state.syncCfg);
     const btn = document.getElementById('runPriceCalibBtn');
-    btn.disabled = true;
-    btn.textContent = '提取中...';
+    btn.disabled = true; btn.textContent = '提取中...';
     try {
-      const res = await calibratePricesFromXiaoxiangText(raw, budget.aiConfig);
+      const res = await calibratePricesFromXiaoxiangText(raw, b.aiConfig);
       state.customPrices = res.prices;
       closeModal('priceCalibModal');
-      document.getElementById('xiaoxiangOrderInput').value = '';
-      renderWeekPlanView();
-      showToast(`已校准 ${res.updated} 项小象超市真实单价`);
+      renderStageShop();
+      showToast(`已校准 ${res.updated} 项小象真实单价`);
     } catch (err) {
-      showToast(err.message || '价格提取失败');
+      showToast(err.message || '提取失败');
     } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI 提取并保存';
+      btn.disabled = false; btn.textContent = '✨ AI 提取保存';
     }
   };
 
-  document.getElementById('copyGroceryBtn').onclick = async () => {
-    if (!state.weekPlan) return;
-    const txt = buildPlainGroceryText(state.weekPlan);
-    try {
-      await navigator.clipboard.writeText(txt);
-      showToast('买菜清单已复制，直接去微信粘贴吧');
-    } catch {
-      showToast('复制失败，请手动选中清单');
-    }
-  };
-
-  document.getElementById('weekPlanContainer').onclick = e => {
-    const openEl = e.target.closest('[data-plan-open]');
-    if (openEl) {
-      const rid = openEl.dataset.planOpen;
-      if (rid) {
-        openRecipeDetail(rid);
-      } else {
-        const urls = getPlatformUrls(openEl.dataset.planName + ' 减脂餐 做法');
-        window.open(urls.bili, '_blank', 'noopener');
-      }
+  // Step 3 执行视图事件
+  document.getElementById('execDayTabs').onclick = e => {
+    if (e.target.id === 'toggleFullWeekBtn') {
+      state.showFullWeek = !state.showFullWeek;
+      renderStageExecute();
       return;
     }
-    const swapBtn = e.target.closest('[data-swap-day]');
-    if (swapBtn && state.weekPlan) {
-      const dIdx = Number(swapBtn.dataset.swapDay);
-      const mType = swapBtn.dataset.swapMeal;
-      const cookwareFilter = document.getElementById('planCookwareSelect').value;
-      const excludeText = document.getElementById('planExcludeInput').value.trim();
-      swapSingleMeal(state.weekPlan, dIdx, mType, excludeText, cookwareFilter);
-      saveWeekPlan(state.weekPlan);
-      renderWeekPlanView();
-      showToast('已换一道同热量菜谱，买菜清单已同步更新');
+    const tab = e.target.closest('[data-exec-offset]');
+    if (tab) {
+      state.execDayOffset = Number(tab.dataset.execOffset);
+      renderStageExecute();
+    }
+  };
+  document.getElementById('fullWeekDrawer').onclick = e => {
+    const row = e.target.closest('[data-jump-day-idx]');
+    if (!row) return;
+    const sched = state.flow.schedule;
+    let todayIdx = sched.days.findIndex(d => d.date === localTodayStr());
+    if (todayIdx < 0) todayIdx = 0;
+    state.execDayOffset = Math.max(0, Number(row.dataset.jumpDayIdx) - todayIdx);
+    state.showFullWeek = false;
+    renderStageExecute();
+  };
+
+  document.getElementById('execMealCards').onclick = e => {
+    const perfBtn = e.target.closest('[data-perfect-day]');
+    if (perfBtn) {
+      const dIdx = Number(perfBtn.dataset.perfectDay);
+      const mId = perfBtn.dataset.perfectMeal;
+      const day = state.flow.schedule.days[dIdx];
+      const meal = day && day.meals.find(m => m.id === mId);
+      if (!meal) return;
+      meal.status = 'perfect';
+      meal.loggedKcal = meal.kcal;
+      saveFlowState(state.flow);
+      logEntriesToDate(day.date, [{
+        id: 'diet-' + Date.now(),
+        name: meal.name,
+        weightMode: 'serving',
+        weightModeLabel: '完美复刻',
+        grams: 300,
+        kcal: meal.kcal,
+        protein: meal.protein,
+        carbs: meal.carbs,
+        fat: meal.fat,
+        matched: true,
+        source: 'recipe'
+      }], meal.mealType, meal.id);
+      renderStageExecute();
+      showToast(`✅ 已完美复刻「${meal.name}」（+${meal.kcal} kcal）`);
       return;
     }
-    const logBtn = e.target.closest('[data-log-day]');
-    if (logBtn && state.weekPlan) {
-      const dIdx = Number(logBtn.dataset.logDay);
-      const mType = logBtn.dataset.logMeal;
-      const day = state.weekPlan.days[dIdx];
-      const meal = day && day.meals.find(m => m.mealType === mType);
-      if (meal) {
-        addDietEntries([{
-          id: 'diet-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-          name: meal.name,
-          weightMode: 'serving',
-          weightModeLabel: '周食谱1份',
-          grams: 300,
-          kcal: meal.kcal,
-          protein: meal.protein,
-          carbs: meal.carbs,
-          fat: meal.fat,
-          matched: true,
-          source: 'recipe'
-        }], mType);
-        showToast(`已将「${meal.name}」记入今日${MEAL_LABELS[mType]}`);
-      }
-    }
-  };
-
-  document.getElementById('weekGroceryContainer').addEventListener('change', e => {
-    const cb = e.target.closest('[data-gcheck]');
-    if (!cb) return;
-    state.groceryChecked[cb.dataset.gcheck] = cb.checked;
-    saveGroceryChecked(state.groceryChecked);
-  });
-
-  document.getElementById('weekGroceryContainer').addEventListener('click', e => {
-    const priceBtn = e.target.closest('[data-edit-price]');
-    if (priceBtn) {
-      const name = priceBtn.dataset.editPrice;
-      const cur = priceBtn.dataset.curPrice;
-      const unitLbl = priceBtn.dataset.unitLbl;
-      const val = prompt(`修改「${name} (${unitLbl})」的小象超市单价（元）：`, cur);
-      if (val !== null) {
-        const num = parseFloat(val);
-        if (num > 0) {
-          state.customPrices[name] = { unitPrice: Number(num.toFixed(1)), unitLabel: unitLbl };
-          saveCustomPrices(state.customPrices);
-          renderWeekPlanView();
-          showToast(`已更新 ${name} 单价为 ¥${num.toFixed(1)}/${unitLbl}`);
-        }
-      }
+    const cwBtn = e.target.closest('[data-open-cw-day]');
+    if (cwBtn) {
+      openCustomWeightModal(Number(cwBtn.dataset.openCwDay), cwBtn.dataset.openCwMeal);
       return;
     }
-    if (e.target.id === 'importToFridgeBtn' && state.weekPlan) {
-      const { groups } = buildWeeklyGroceryList(state.weekPlan, state.customPrices);
-      const checkedNames = Object.keys(state.groceryChecked).filter(k => state.groceryChecked[k]);
-      const allNames = groups.flatMap(g => g.items.map(i => i.name));
-      const toImport = checkedNames.length ? checkedNames : allNames;
-      toImport.forEach(ing => {
-        if (!state.selectedIngs.includes(ing)) state.selectedIngs.push(ing);
-      });
-      document.getElementById('tabRecipeBtn').click();
-      showToast(`已将 ${toImport.length} 种食材入库我的冰箱，为你匹配现成菜谱`);
-      return;
-    }
-    if (e.target.id === 'resetGroceryCheckBtn') {
-      state.groceryChecked = {};
-      saveGroceryChecked(state.groceryChecked);
-      renderWeekPlanView();
-    }
-  });
-
-  // 日期切换
-  document.getElementById('prevDateBtn').onclick = () => {
-    state.currentDate = addDaysIso(state.currentDate, -1);
-    renderDietView();
-  };
-  document.getElementById('nextDateBtn').onclick = () => {
-    state.currentDate = addDaysIso(state.currentDate, 1);
-    renderDietView();
+    const det = e.target.closest('[data-open-detail]');
+    if (det && det.dataset.openDetail) openRecipeDetail(det.dataset.openDetail);
   };
 
-  // 餐次切换
-  document.getElementById('mealPills').onclick = e => {
-    const btn = e.target.closest('[data-meal]');
-    if (!btn) return;
-    state.activeMeal = btn.dataset.meal;
-    renderDietView();
-  };
-
-  // 记一笔（本地秒算）
-  const handleLocalLog = () => {
-    const input = document.getElementById('foodInput');
-    const txt = input.value.trim();
+  // 自定义克重弹窗事件
+  document.getElementById('cwInput').oninput = updateCustomWeightPreview;
+  document.getElementById('cwConfirmBtn').onclick = () => {
+    if (!state.cwContext) return;
+    const txt = document.getElementById('cwInput').value.trim();
     if (!txt) return;
     const entries = parseFoodInput(txt);
-    if (!entries.length) return;
-    addDietEntries(entries, state.activeMeal);
-    input.value = '';
-    const total = entries.reduce((s, e) => s + e.kcal, 0);
-    const hasUnmatched = entries.some(e => !e.matched);
-    showToast(hasUnmatched ? `已记入 +${total} kcal（含未收录项，可点击条目微调或用 AI）` : `已记入 ${entries.length} 项（+${total} kcal）`);
+    const { dayIdx, mealId } = state.cwContext;
+    const day = state.flow.schedule.days[dayIdx];
+    const meal = day && day.meals.find(m => m.id === mealId);
+    if (!meal) return;
+    const totalKcal = entries.reduce((s, x) => s + x.kcal, 0);
+    meal.status = 'custom';
+    meal.loggedKcal = totalKcal;
+    saveFlowState(state.flow);
+    logEntriesToDate(day.date, entries, meal.mealType, meal.id);
+    closeModal('customWeightModal');
+    renderStageExecute();
+    showToast(`⚖️ 已按自定义克重记入 ${totalKcal} kcal`);
   };
-
-  document.getElementById('logFoodBtn').onclick = handleLocalLog;
-  document.getElementById('foodInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); handleLocalLog(); }
-  });
-
-  // AI 估算
-  document.getElementById('aiFoodBtn').onclick = async () => {
-    const input = document.getElementById('foodInput');
-    const txt = input.value.trim();
-    if (!txt) { showToast('先输入你吃了什么，再点 AI 估算'); return; }
-    const budget = computeDailyBudget(state.currentDate, state.fpCache, state.syncCfg);
-    const btn = document.getElementById('aiFoodBtn');
-    btn.disabled = true;
-    btn.textContent = '估算中...';
+  document.getElementById('cwAiBtn').onclick = async () => {
+    const txt = document.getElementById('cwInput').value.trim();
+    if (!txt || !state.cwContext) return;
+    const b = computeDailyBudget(localTodayStr(), state.fpCache, state.syncCfg);
+    const btn = document.getElementById('cwAiBtn');
+    btn.disabled = true; btn.textContent = 'AI 估算中...';
     try {
-      const entries = await estimateFoodWithAi(txt, budget.aiConfig);
-      addDietEntries(entries, state.activeMeal);
-      input.value = '';
-      const total = entries.reduce((s, e) => s + e.kcal, 0);
-      showToast(`AI 估算完成并记入 +${total} kcal`);
+      const entries = await estimateFoodWithAi(txt, b.aiConfig);
+      const { dayIdx, mealId } = state.cwContext;
+      const day = state.flow.schedule.days[dayIdx];
+      const meal = day && day.meals.find(m => m.id === mealId);
+      const totalKcal = entries.reduce((s, x) => s + x.kcal, 0);
+      meal.status = 'custom';
+      meal.loggedKcal = totalKcal;
+      saveFlowState(state.flow);
+      logEntriesToDate(day.date, entries, meal.mealType, meal.id);
+      closeModal('customWeightModal');
+      renderStageExecute();
+      showToast(`✨ AI 已估算并记入 ${totalKcal} kcal`);
     } catch (err) {
       showToast(err.message || 'AI 估算失败');
     } finally {
-      btn.disabled = false;
-      btn.textContent = '✨ AI';
+      btn.disabled = false; btn.textContent = '✨ AI 估算';
     }
   };
 
-  // 快捷填入
-  document.getElementById('quickLogRow').onclick = e => {
-    const chip = e.target.closest('[data-quick]');
-    if (!chip) return;
-    const entries = parseFoodInput(chip.dataset.quick);
-    addDietEntries(entries, state.activeMeal);
-    showToast(`已记入 ${entries[0].name}（+${entries[0].kcal} kcal）`);
+  // 额外加餐/外卖快录
+  document.getElementById('toggleExtraLogBtn').onclick = () => {
+    const box = document.getElementById('extraLogBox');
+    box.style.display = box.style.display === 'none' ? '' : 'none';
   };
-
-  // 点击餐单条目编辑
-  document.getElementById('mealListContainer').onclick = e => {
-    const row = e.target.closest('[data-edit-entry]');
-    if (row) openEditEntryModal(row.dataset.editEntry);
+  document.getElementById('extraLogSubmitBtn').onclick = () => {
+    const inp = document.getElementById('extraFoodInput');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    const sched = state.flow.schedule;
+    let todayIdx = sched.days.findIndex(d => d.date === localTodayStr());
+    if (todayIdx < 0) todayIdx = 0;
+    const dateStr = sched.days[Math.min(sched.days.length - 1, todayIdx + state.execDayOffset)].date;
+    const entries = parseFoodInput(txt);
+    logEntriesToDate(dateStr, entries, 'snack');
+    inp.value = '';
+    renderStageExecute();
+    showToast(`已记入 +${entries.reduce((s, e) => s + e.kcal, 0)} kcal`);
   };
-
-  document.getElementById('editEntryForm').onsubmit = e => {
-    e.preventDefault();
-    const id = document.getElementById('editEntryId').value;
-    const day = getDayLog(state.currentDate);
-    const item = day.entries.find(x => x.id === id);
-    if (!item) return;
-    const wm = document.getElementById('editEntryMode').value;
-    const labelMap = { dry: '干重', raw: '生重', cooked: '熟重', serving: '按份' };
-    item.name = document.getElementById('editEntryName').value.trim();
-    item.weightMode = wm;
-    item.weightModeLabel = labelMap[wm] || '净重';
-    item.grams = Number(document.getElementById('editEntryGrams').value) || 100;
-    item.kcal = Number(document.getElementById('editEntryKcal').value) || 0;
-    item.protein = Number(document.getElementById('editEntryPro').value) || 0;
-    item.carbs = Number(document.getElementById('editEntryCarb').value) || 0;
-    item.fat = Number(document.getElementById('editEntryFat').value) || 0;
-    item.matched = true;
+  document.getElementById('extraLogAiBtn').onclick = async () => {
+    const inp = document.getElementById('extraFoodInput');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    const b = computeDailyBudget(localTodayStr(), state.fpCache, state.syncCfg);
+    const btn = document.getElementById('extraLogAiBtn');
+    btn.disabled = true; btn.textContent = '...';
+    try {
+      const entries = await estimateFoodWithAi(txt, b.aiConfig);
+      logEntriesToDate(localTodayStr(), entries, 'snack');
+      inp.value = '';
+      renderStageExecute();
+      showToast(`✨ AI 记入 +${entries.reduce((s, e) => s + e.kcal, 0)} kcal`);
+    } catch (err) { showToast(err.message || 'AI 估算失败'); }
+    finally { btn.disabled = false; btn.textContent = '✨ AI'; }
+  };
+  document.getElementById('extraDietList').onclick = e => {
+    const del = e.target.closest('[data-del-extra]');
+    if (!del) return;
+    const sched = state.flow.schedule;
+    let todayIdx = sched.days.findIndex(d => d.date === localTodayStr());
+    if (todayIdx < 0) todayIdx = 0;
+    const dateStr = sched.days[Math.min(sched.days.length - 1, todayIdx + state.execDayOffset)].date;
+    const day = getDayLog(dateStr);
+    day.entries = day.entries.filter(x => x.id !== del.dataset.delExtra);
     recalcDayTotals(day);
     commitDietDays();
-    closeModal('editEntryModal');
-    showToast('已更新该条记录');
+    renderStageExecute();
   };
 
-  document.getElementById('deleteEntryBtn').onclick = () => {
-    const id = document.getElementById('editEntryId').value;
-    const day = getDayLog(state.currentDate);
-    day.entries = day.entries.filter(x => x.id !== id);
-    recalcDayTotals(day);
-    commitDietDays();
-    closeModal('editEntryModal');
-    showToast('已删除');
+  // 找菜谱页事件
+  document.getElementById('recipeSearchInput').oninput = e => { state.recipeQuery = e.target.value; renderRecipePage(); };
+  document.getElementById('toggleRecipeFilterBtn').onclick = () => {
+    const d = document.getElementById('recipeFilterDrawer');
+    d.style.display = d.style.display === 'none' ? 'flex' : 'none';
   };
-
-  // 联动设置弹窗
-  document.getElementById('syncPillBtn').onclick = () => {
-    document.getElementById('cfgWorkerUrl').value = state.syncCfg.workerUrl || '';
-    document.getElementById('cfgSyncKey').value = state.syncCfg.syncKey || '';
-    document.getElementById('cfgManualKcal').value = state.syncCfg.manualKcal || 1800;
-    document.getElementById('cfgManualPro').value = state.syncCfg.manualProtein || 120;
-    document.getElementById('cfgManualCarb').value = state.syncCfg.manualCarbs || 180;
-    document.getElementById('cfgManualFat').value = state.syncCfg.manualFat || 55;
-    document.getElementById('syncModal').classList.add('open');
-  };
-
-  document.getElementById('syncForm').onsubmit = async e => {
-    e.preventDefault();
-    state.syncCfg = {
-      workerUrl: document.getElementById('cfgWorkerUrl').value.trim(),
-      syncKey: document.getElementById('cfgSyncKey').value.trim(),
-      manualKcal: Number(document.getElementById('cfgManualKcal').value) || 1800,
-      manualProtein: Number(document.getElementById('cfgManualPro').value) || 120,
-      manualCarbs: Number(document.getElementById('cfgManualCarb').value) || 180,
-      manualFat: Number(document.getElementById('cfgManualFat').value) || 55
-    };
-    saveSyncConfig(state.syncCfg);
-    closeModal('syncModal');
-    renderDietView();
-    if (state.syncCfg.workerUrl && state.syncCfg.syncKey.length >= 4) {
-      await runCloudSync(true);
-    } else {
-      showToast('已保存本地预算');
-    }
-  };
-
-  document.getElementById('pullNowBtn').onclick = async () => {
-    state.syncCfg.workerUrl = document.getElementById('cfgWorkerUrl').value.trim();
-    state.syncCfg.syncKey = document.getElementById('cfgSyncKey').value.trim();
-    saveSyncConfig(state.syncCfg);
-    await runCloudSync(true);
-  };
-
-  // 找菜谱交互
-  document.getElementById('recipeSearchInput').oninput = e => {
-    state.recipeQuery = e.target.value;
-    renderRecipeGrid();
-  };
-  document.getElementById('toggleFilterBtn').onclick = () => {
-    const box = document.getElementById('collapsibleFilters');
-    box.style.display = box.style.display === 'none' ? 'flex' : 'none';
-  };
-  document.getElementById('categoryStrip').onclick = e => {
-    const p = e.target.closest('[data-cat]');
-    if (p) { state.category = p.dataset.cat; renderRecipeGrid(); }
+  document.getElementById('recipeCatStrip').onclick = e => {
+    const p = e.target.closest('[data-rcat]');
+    if (p) { state.recipeCategory = p.dataset.rcat; renderRecipePage(); }
   };
   document.getElementById('cookwareRow').onclick = e => {
     const c = e.target.closest('[data-cw]');
-    if (c) { state.cookware = c.dataset.cw; renderRecipeGrid(); }
+    if (c) { state.cookware = c.dataset.cw; renderRecipePage(); }
   };
-  document.getElementById('quickIngGroupTabs').onclick = e => {
+  document.getElementById('quickIngTabs').onclick = e => {
     const t = e.target.closest('[data-qgroup]');
-    if (t) { state.activeQuickGroup = Number(t.dataset.qgroup); renderRecipeControls(); }
+    if (t) { state.activeQuickGroup = Number(t.dataset.qgroup); renderRecipePage(); }
   };
   document.getElementById('quickIngChips').onclick = e => {
     const c = e.target.closest('[data-pick-ing]');
@@ -1033,55 +1119,38 @@ function initEvents() {
     const idx = state.selectedIngs.indexOf(ing);
     if (idx >= 0) state.selectedIngs.splice(idx, 1);
     else state.selectedIngs.push(ing);
-    renderRecipeGrid();
+    renderRecipePage();
   };
   document.getElementById('selectedIngsBar').onclick = e => {
     const rm = e.target.closest('[data-rm-ing]');
-    if (rm) {
-      state.selectedIngs = state.selectedIngs.filter(x => x !== rm.dataset.rmIng);
-      renderRecipeGrid();
-    }
-    if (e.target.id === 'clearIngsBtn') {
-      state.selectedIngs = [];
-      renderRecipeGrid();
-    }
+    if (rm) { state.selectedIngs = state.selectedIngs.filter(x => x !== rm.dataset.rmIng); renderRecipePage(); }
+    if (e.target.id === 'clearIngsBtn') { state.selectedIngs = []; renderRecipePage(); }
   };
-  document.getElementById('recipeSortSelect').onchange = e => {
-    state.sortBy = e.target.value;
-    renderRecipeGrid();
-  };
+  document.getElementById('recipeSortSelect').onchange = e => { state.sortBy = e.target.value; renderRecipePage(); };
   document.getElementById('recipeGrid').onclick = e => {
-    const card = e.target.closest('[data-open-recipe]');
-    if (card) openRecipeDetail(card.dataset.openRecipe);
+    const c = e.target.closest('[data-open-detail]');
+    if (c) openRecipeDetail(c.dataset.openDetail);
   };
   document.getElementById('randomRecipeBtn').onclick = () => {
-    const list = getFilteredRecipes();
-    if (!list.length) return;
-    openRecipeDetail(list[Math.floor(Math.random() * list.length)].recipe.id);
+    const all = getAllCatalogRecipes(state.flow);
+    openRecipeDetail(all[Math.floor(Math.random() * all.length)].id);
   };
-  document.getElementById('openFavBtn').onclick = openFavModal;
 
   // 关闭弹窗
-  document.querySelectorAll('[data-close]').forEach(btn => {
-    btn.onclick = () => closeModal(btn.dataset.close);
-  });
-  document.querySelectorAll('.modal-backdrop').forEach(bd => {
-    bd.onclick = e => { if (e.target === bd) bd.classList.remove('open'); };
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open'));
-  });
+  document.querySelectorAll('[data-close]').forEach(btn => { btn.onclick = () => closeModal(btn.dataset.close); });
+  document.querySelectorAll('.modal-backdrop').forEach(bd => { bd.onclick = e => { if (e.target === bd) bd.classList.remove('open'); }; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') document.querySelectorAll('.modal-backdrop.open').forEach(m => m.classList.remove('open')); });
 }
 
-// 启动：先隐式接收从 fit.zovoel.me 跳过来携带的 #k=口令&d=日期
+// 启动：接收来自 fit.zovoel.me 的隐式口令并刷新
 const incoming = consumeIncomingHashParams();
-if (incoming.date) state.currentDate = incoming.date;
 if (incoming.key && incoming.key !== state.syncCfg.syncKey) {
   state.syncCfg.syncKey = incoming.key;
   saveSyncConfig(state.syncCfg);
 }
-renderDietView();
+// 首次访问时如果还没挑过菜，自动停留在 Step 1 看图挑菜
 initEvents();
+renderCurrentFlowStage();
 if (state.syncCfg.workerUrl && state.syncCfg.syncKey.trim().length >= 4) {
-  runCloudSync(false);
+  runExplicitSync(false);
 }

@@ -3,174 +3,155 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>轻食厨房 · 极简饮食记录与减脂菜谱</title>
+  <title>轻食厨房 · 智能减脂饮食助手</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- 极简顶栏 -->
+  <!-- 极简顶栏：仅 2 个主入口 + 训练互跳 + 同步状态 -->
   <header class="topbar">
     <div class="topbar-inner">
       <div class="seg-tabs" role="tablist">
-        <button class="seg-tab active" id="tabDietBtn" data-main-tab="diet" role="tab">记饮食</button>
-        <button class="seg-tab" id="tabPlanBtn" data-main-tab="plan" role="tab">周食谱</button>
+        <button class="seg-tab active" id="tabFlowBtn" data-main-tab="flow" role="tab">本周计划</button>
         <button class="seg-tab" id="tabRecipeBtn" data-main-tab="recipe" role="tab">找菜谱</button>
       </div>
-      <div style="display:flex; align-items:center; gap:6px;">
-        <a class="sync-pill" id="jumpFitBtn" href="https://fit.zovoel.me" title="回到 FitPulse 训练打卡">🏋️ 训练</a>
-        <button class="sync-pill" id="syncPillBtn" title="配置 4 位联动口令">
+      <div class="top-right">
+        <a class="pill-btn" id="jumpFitBtn" href="https://fit.zovoel.me" title="回到 FitPulse 训练打卡">🏋️ 训练</a>
+        <button class="pill-btn" id="syncPillBtn" title="与 FitPulse 拉取/同步数据">
           <span class="sync-dot" id="syncDot"></span>
-          <span id="syncPillText">4位口令同步</span>
+          <span id="syncPillText">点此同步</span>
         </button>
       </div>
     </div>
   </header>
 
   <main class="container">
-    <!-- ==================== Tab 1: 记饮食（默认主屏） ==================== -->
-    <section id="viewDiet" class="view-section">
-      <!-- 今日预算卡 -->
-      <div class="card budget-card">
-        <div class="budget-top">
-          <div class="date-nav">
-            <button class="icon-circle" id="prevDateBtn" title="前一天">‹</button>
-            <span class="date-label" id="currentDateLabel">今天</span>
-            <button class="icon-circle" id="nextDateBtn" title="后一天">›</button>
-          </div>
-          <span class="day-status" id="dayStatusBadge">手动预算</span>
-        </div>
-
-        <div class="budget-hero">
-          <div class="remain-num" id="remainKcalVal">1800</div>
-          <div class="remain-sub" id="remainKcalSub">今日还可摄入 kcal · 已吃 0 / 目标 1800</div>
-        </div>
-
-        <div class="macro-bars">
-          <div class="m-bar">
-            <div class="m-bar-head"><span>蛋白</span><span id="macroProText">0 / 120g</span></div>
-            <div class="m-track"><div class="m-fill pro" id="macroProFill"></div></div>
-          </div>
-          <div class="m-bar">
-            <div class="m-bar-head"><span>碳水</span><span id="macroCarbText">0 / 180g</span></div>
-            <div class="m-track"><div class="m-fill carb" id="macroCarbFill"></div></div>
-          </div>
-          <div class="m-bar">
-            <div class="m-bar-head"><span>脂肪</span><span id="macroFatText">0 / 55g</span></div>
-            <div class="m-track"><div class="m-fill fat" id="macroFatFill"></div></div>
-          </div>
-        </div>
+    <!-- ==================== 主入口 1：本周计划（智能三步流转） ==================== -->
+    <section id="viewFlow" class="view-section">
+      <!-- 顶部三步进度条（可随时点击回退） -->
+      <div class="stepper" id="flowStepper">
+        <button class="step-pill" data-stage="pick"><span class="step-idx">1</span> 选本周菜</button>
+        <span class="step-arrow">›</span>
+        <button class="step-pill" data-stage="shop"><span class="step-idx">2</span> 买菜与优化</button>
+        <span class="step-arrow">›</span>
+        <button class="step-pill" data-stage="execute"><span class="step-idx">3</span> 今日执行</button>
       </div>
 
-      <!-- 一行快录区 -->
-      <div class="card logger-card">
-        <div class="meal-pills" id="mealPills">
-          <button class="meal-pill" data-meal="breakfast">早餐</button>
-          <button class="meal-pill" data-meal="lunch">午餐</button>
-          <button class="meal-pill" data-meal="dinner">晚餐</button>
-          <button class="meal-pill" data-meal="snack">加餐</button>
-        </div>
-
-        <div class="log-input-row">
-          <input
-            type="text"
-            id="foodInput"
-            class="clean-input"
-            placeholder="输入吃了什么与克重，如：楼下手擀面干重 80g，西兰花 150g，水煮蛋 2个"
-            autocomplete="off"
-          />
-          <button class="btn btn-primary" id="logFoodBtn">记一笔</button>
-          <button class="btn btn-ghost" id="aiFoodBtn" title="复用 FitPulse 的 AI 配置估算复杂菜品">✨ AI</button>
-        </div>
-
-        <div class="quick-log-row" id="quickLogRow">
-          <button class="q-chip" data-quick="手擀面干重 80g">+ 手擀面干80g</button>
-          <button class="q-chip" data-quick="杂粮饭熟重 150g">+ 杂粮饭150g</button>
-          <button class="q-chip" data-quick="水煮蛋 1个">+ 水煮蛋1个</button>
-          <button class="q-chip" data-quick="鸡胸肉生重 120g">+ 鸡胸120g</button>
-          <button class="q-chip" data-quick="西兰花 150g">+ 西兰花150g</button>
-        </div>
-      </div>
-
-      <!-- 今日餐单列表 -->
-      <div id="mealListContainer" class="meal-list-wrap"></div>
-    </section>
-
-    <!-- ==================== Tab 2: 下周食谱 & 买菜清单 ==================== -->
-    <section id="viewPlan" class="view-section" style="display: none;">
-      <div class="card">
-        <div class="plan-config-grid">
-          <div class="form-row">
-            <label>一周买菜预算 (元 · 小象参考价)</label>
-            <input type="number" id="planBudgetInput" value="150" min="50" max="1000" placeholder="如：120 / 150 / 200" />
+      <!-- Step 1: 视觉挑菜 -->
+      <div id="stagePick" class="stage-pane" style="display: none;">
+        <div class="smart-banner">
+          <div>
+            <h2>这周想吃点什么？点图挑几道菜</h2>
+            <p>建议选 6~9 道涵盖早午晚，选完我会自动汇总买菜清单，若蔬菜太杂会主动帮你省菜替换。</p>
           </div>
-          <div class="form-row">
-            <label>每日热量目标 (kcal，留空跟随联动)</label>
-            <input type="number" id="planKcalInput" placeholder="留空自动跟随 FitPulse" min="1100" max="3800" />
-          </div>
-          <div class="form-row">
-            <label>偏好厨具</label>
-            <select id="planCookwareSelect">
-              <option value="all">全部（炒锅/电热锅/电饭煲）</option>
-              <option value="炒锅">以炒锅为主</option>
-              <option value="电热锅">以电热锅为主</option>
-              <option value="电饭煲">以电饭煲一锅出为主</option>
+          <div class="banner-actions">
+            <select id="pickBudgetSelect" class="minimal-select" title="本周买菜预算">
+              <option value="100">预算 ¥100 极省</option>
+              <option value="150" selected>预算 ¥150 均衡</option>
+              <option value="220">预算 ¥220 品质</option>
             </select>
-          </div>
-          <div class="form-row">
-            <label>忌口 / 不吃（空格分隔）</label>
-            <input type="text" id="planExcludeInput" placeholder="例如：海鲜 香菜" />
+            <button class="btn btn-primary" id="autoPreselectBtn">✨ 帮我智能预选</button>
+            <button class="btn btn-ghost" id="openCustomDishBtn">＋ 加自己的菜</button>
           </div>
         </div>
-        <div class="quick-log-row" style="margin-top:0; margin-bottom:12px;">
-          <button class="q-chip" data-budget-preset="100">💰 ¥100 极省刷脂</button>
-          <button class="q-chip" data-budget-preset="150">⚖️ ¥150 均衡美味</button>
-          <button class="q-chip" data-budget-preset="220">🥩 ¥220 品质增肌</button>
-        </div>
-        <div class="plan-btn-row">
-          <button class="btn btn-primary" id="genLocalPlanBtn">按预算生成下周食谱</button>
-          <button class="btn btn-ghost" id="genAiPlanBtn" title="使用已同步的 FitPulse AI 接口定制">✨ AI 定制</button>
-          <button class="btn btn-ghost" id="openPriceCalibBtn" title="粘贴小象超市订单/购物车文字校准你家仓真实价">🏷️ 校准小象价</button>
-          <button class="btn btn-ghost" id="copyGroceryBtn" style="margin-left: auto;">📋 复制清单</button>
+
+        <div class="cat-strip" id="pickCatStrip"></div>
+        <div class="visual-grid" id="pickGrid"></div>
+
+        <!-- 底部悬浮确认条 -->
+        <div class="sticky-action-bar" id="pickBottomBar">
+          <div class="sticky-info" id="pickSummaryText">已选 0 道菜</div>
+          <button class="btn btn-primary" id="goToShopBtn">下一步：核对买菜清单 →</button>
         </div>
       </div>
 
-      <!-- 下周 7 天食谱卡片 -->
-      <div id="weekPlanContainer"></div>
+      <!-- Step 2: 智能收敛替菜 & 核对买菜清单 -->
+      <div id="stageShop" class="stage-pane" style="display: none;">
+        <!-- 智能省菜替菜建议卡（蔬菜>6种或肉>4种自动弹出） -->
+        <div id="smartAdviceContainer"></div>
 
-      <!-- 自动汇总的分类买菜清单 -->
-      <div id="weekGroceryContainer"></div>
-    </section>
-
-    <!-- ==================== Tab 3: 找菜谱（极简去噪版） ==================== -->
-    <section id="viewRecipe" class="view-section" style="display: none;">
-      <div class="card recipe-search-card">
-        <div class="log-input-row">
-          <input
-            type="text"
-            id="recipeSearchInput"
-            class="clean-input"
-            placeholder="搜手头食材或想吃的（如：鸡胸肉 西兰花 / 吃面 / 电饭煲）..."
-            autocomplete="off"
-          />
-          <button class="btn btn-ghost" id="toggleFilterBtn">筛选</button>
-          <button class="btn btn-ghost" id="randomRecipeBtn" title="随机抽一道">🎲</button>
-          <button class="btn btn-ghost" id="openFavBtn" title="收藏与采购清单">♡ <span id="favCount">0</span></button>
+        <!-- 已选菜品小览 -->
+        <div class="card compact-card">
+          <div class="card-head-row">
+            <span class="section-title" id="shopPickedTitle">本周已选菜品</span>
+            <button class="text-btn" id="backToPickBtn">← 回去增减菜品</button>
+          </div>
+          <div class="chip-row" id="shopPickedChips"></div>
         </div>
 
-        <!-- 已选食材胶囊 -->
-        <div class="selected-ings" id="selectedIngsBar" style="display: none;"></div>
+        <!-- 分类买菜清单（小象参考价 + 点击改价 + 手动加菜） -->
+        <div class="card" id="shopGroceryCard"></div>
 
-        <!-- 折叠的高级筛选区（高频食材 + 厨具 + 全网直搜） -->
-        <div class="collapsible-filters" id="collapsibleFilters" style="display: none;">
-          <div class="filter-block">
+        <!-- 买菜完成主按钮 -->
+        <div class="cta-center">
+          <button class="btn btn-primary btn-lg" id="confirmBoughtBtn">✅ 菜都买好了，生成本周 7 天饮食安排 →</button>
+        </div>
+      </div>
+
+      <!-- Step 3: 今日与后两天执行主视图 -->
+      <div id="stageExecute" class="stage-pane" style="display: none;">
+        <!-- 今日热量预算卡 -->
+        <div class="card budget-card">
+          <div class="budget-top">
+            <div class="day-tabs" id="execDayTabs"></div>
+            <span class="status-tag" id="execDayBadge">今日预算</span>
+          </div>
+          <div class="budget-hero-row">
+            <div>
+              <div class="remain-num" id="execRemainNum">1800</div>
+              <div class="remain-sub" id="execRemainSub">今日还可摄入 kcal · 已吃 0 / 目标 1800</div>
+            </div>
+            <div class="macro-mini-col">
+              <div class="m-bar"><div class="m-bar-head"><span>蛋白</span><span id="execProText">0/120g</span></div><div class="m-track"><div class="m-fill pro" id="execProFill"></div></div></div>
+              <div class="m-bar"><div class="m-bar-head"><span>碳水</span><span id="execCarbText">0/180g</span></div><div class="m-track"><div class="m-fill carb" id="execCarbFill"></div></div></div>
+              <div class="m-bar"><div class="m-bar-head"><span>脂肪</span><span id="execFatText">0/55g</span></div><div class="m-track"><div class="m-fill fat" id="execFatFill"></div></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 整周 7 天折叠预览 -->
+        <div id="fullWeekDrawer" class="card compact-card" style="display: none;"></div>
+
+        <!-- 当天三餐视觉执行卡片 -->
+        <div id="execMealCards" class="exec-meal-list"></div>
+
+        <!-- 临时加餐 / 外卖快录（极简折叠） -->
+        <div class="card compact-card">
+          <div class="card-head-row">
+            <span class="section-title">今日额外记录（加餐 / 外卖 / 换着吃）</span>
+            <button class="text-btn" id="toggleExtraLogBtn">＋ 记一笔</button>
+          </div>
+          <div id="extraLogBox" style="display: none; margin-top: 10px;">
+            <div class="input-row">
+              <input type="text" id="extraFoodInput" class="clean-input" placeholder="如：楼下手擀面干重 80g，西兰花 150g，水煮蛋 1个" />
+              <button class="btn btn-primary" id="extraLogSubmitBtn">记入</button>
+              <button class="btn btn-ghost" id="extraLogAiBtn">✨ AI</button>
+            </div>
+          </div>
+          <div id="extraDietList" style="margin-top: 8px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 主入口 2：独立「找菜谱」功能页 ==================== -->
+    <section id="viewRecipe" class="view-section" style="display: none;">
+      <div class="card compact-card">
+        <div class="input-row">
+          <input type="text" id="recipeSearchInput" class="clean-input" placeholder="输入你手头有的菜，如：鸡胸肉 西兰花 / 吃面 / 电饭煲..." autocomplete="off" />
+          <button class="btn btn-ghost" id="toggleRecipeFilterBtn">筛选食材</button>
+          <button class="btn btn-ghost" id="randomRecipeBtn" title="随机抽一道">🎲</button>
+        </div>
+        <div id="selectedIngsBar" class="chip-row" style="margin-top: 8px; display: none;"></div>
+        <div id="recipeFilterDrawer" class="filter-drawer" style="display: none;">
+          <div>
             <div class="filter-label">常用厨具</div>
             <div class="chip-row" id="cookwareRow"></div>
           </div>
-          <div class="filter-block">
-            <div class="filter-label">快捷点选食材</div>
-            <div class="chip-row" id="quickIngGroupTabs" style="margin-bottom: 8px;"></div>
+          <div>
+            <div class="filter-label">点选手头食材</div>
+            <div class="chip-row" id="quickIngTabs" style="margin-bottom: 6px;"></div>
             <div class="chip-row" id="quickIngChips"></div>
           </div>
-          <div class="filter-block">
+          <div>
             <div class="filter-label">🌐 去全网搜当前关键词</div>
             <div class="chip-row">
               <a class="plat-link bili" id="globalBiliLink" target="_blank" rel="noopener">📺 B站</a>
@@ -181,10 +162,7 @@
         </div>
       </div>
 
-      <!-- 一行分类标签 -->
-      <div class="cat-strip" id="categoryStrip"></div>
-
-      <!-- 极简菜谱网格 -->
+      <div class="cat-strip" id="recipeCatStrip"></div>
       <div class="recipe-count-row">
         <span id="recipeCountText">共 105 道减脂菜</span>
         <select id="recipeSortSelect" class="minimal-select">
@@ -194,157 +172,135 @@
           <option value="time-asc">耗时最短</option>
         </select>
       </div>
-      <div class="recipe-grid" id="recipeGrid"></div>
+      <div class="visual-grid" id="recipeGrid"></div>
     </section>
   </main>
 
-  <!-- Toast 轻提示 -->
   <div class="toast" id="toastEl"></div>
 
-  <!-- 弹窗 1：饮食条目编辑 -->
-  <div class="modal-backdrop" id="editEntryModal">
-    <div class="modal modal-sm" role="dialog" aria-modal="true">
-      <div class="modal-header">
-        <h3>修改饮食记录</h3>
-        <button class="icon-circle" data-close="editEntryModal">×</button>
-      </div>
-      <form id="editEntryForm" class="modal-body">
-        <input type="hidden" id="editEntryId" />
-        <div class="form-row">
-          <label>食物名称</label>
-          <input type="text" id="editEntryName" required />
-        </div>
-        <div class="form-2col">
-          <div class="form-row">
-            <label>重量状态</label>
-            <select id="editEntryMode">
-              <option value="dry">干重</option>
-              <option value="raw">生重 / 湿面</option>
-              <option value="cooked">熟重 / 净重</option>
-              <option value="serving">按份</option>
-            </select>
-          </div>
-          <div class="form-row">
-            <label>克重 (g)</label>
-            <input type="number" id="editEntryGrams" min="1" max="3000" required />
-          </div>
-        </div>
-        <div class="form-2col">
-          <div class="form-row">
-            <label>热量 (kcal)</label>
-            <input type="number" id="editEntryKcal" min="0" max="5000" required />
-          </div>
-          <div class="form-row">
-            <label>蛋白 (g)</label>
-            <input type="number" step="0.1" id="editEntryPro" min="0" />
-          </div>
-        </div>
-        <div class="form-2col">
-          <div class="form-row">
-            <label>碳水 (g)</label>
-            <input type="number" step="0.1" id="editEntryCarb" min="0" />
-          </div>
-          <div class="form-row">
-            <label>脂肪 (g)</label>
-            <input type="number" step="0.1" id="editEntryFat" min="0" />
-          </div>
-        </div>
-        <div class="modal-actions">
-          <button type="button" class="btn btn-danger-ghost" id="deleteEntryBtn">删除这条</button>
-          <button type="submit" class="btn btn-primary">保存修改</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- 弹窗 2：FitPulse 联动与预算设置 -->
+  <!-- ==================== 弹窗 1：显式 FitPulse 同步（输口令隐藏手动表单） ==================== -->
   <div class="modal-backdrop" id="syncModal">
     <div class="modal modal-sm" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3>联动 FitPulse 训练打卡</h3>
+        <h3>FitPulse 云端联动</h3>
         <button class="icon-circle" data-close="syncModal">×</button>
       </div>
-      <form id="syncForm" class="modal-body">
-        <p class="muted-tip">已默认对接 <b>fit.zovoel.me</b>！只需输入和 FitPulse 相同的 <b>4 位数字口令</b>，两边在 <code>.zovoel.me</code> 域名下会自动无痛同步，互跳免重输。</p>
+      <div class="modal-body">
         <div class="form-row">
-          <label>4 位联动口令 (两边一致即可)</label>
-          <input type="text" id="cfgSyncKey" placeholder="例如：8866（至少 4 位）" inputmode="numeric" />
-        </div>
-        <details style="font-size:12px; color:var(--ink-muted);">
-          <summary style="cursor:pointer;">高级：FitPulse 域名地址（默认 https://fit.zovoel.me）</summary>
-          <div class="form-row" style="margin-top:8px;">
-            <input type="url" id="cfgWorkerUrl" placeholder="https://fit.zovoel.me" />
-          </div>
-        </details>
-
-        <hr class="divider" />
-        <p class="muted-tip">未联动时的默认手动预算：</p>
-        <div class="form-2col">
-          <div class="form-row">
-            <label>每日热量 (kcal)</label>
-            <input type="number" id="cfgManualKcal" min="1000" max="4500" />
-          </div>
-          <div class="form-row">
-            <label>蛋白目标 (g)</label>
-            <input type="number" id="cfgManualPro" min="40" max="300" />
-          </div>
-          <div class="form-row">
-            <label>碳水目标 (g)</label>
-            <input type="number" id="cfgManualCarb" min="30" max="500" />
-          </div>
-          <div class="form-row">
-            <label>脂肪目标 (g)</label>
-            <input type="number" id="cfgManualFat" min="20" max="150" />
+          <label>4 位联动口令（与 fit.zovoel.me 一致）</label>
+          <div class="input-row">
+            <input type="text" id="cfgSyncKey" class="clean-input" placeholder="输入 4 位数字口令，如 8866" inputmode="numeric" />
+            <button type="button" class="btn btn-primary" id="pullNowBtn">🔄 拉取同步</button>
           </div>
         </div>
 
-        <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" id="pullNowBtn">立即拉取同步</button>
-          <button type="submit" class="btn btn-primary">保存配置</button>
+        <!-- 显式同步结果回执卡 -->
+        <div id="syncFeedbackBox" class="sync-feedback" style="display: none;"></div>
+
+        <!-- 仅在未输口令或主动切手动模式时展示 -->
+        <div id="manualModeToggleRow" style="display: none;">
+          <button type="button" class="text-btn" id="showManualFallbackBtn">暂不联动，改用本地手动预算</button>
         </div>
-      </form>
+
+        <form id="manualBudgetForm" style="display: none; flex-direction: column; gap: 10px;">
+          <hr class="divider" />
+          <p class="muted-tip">未填写联动口令时，可手动设定每日目标：</p>
+          <div class="form-2col">
+            <div class="form-row"><label>每日热量 (kcal)</label><input type="number" id="cfgManualKcal" min="1000" max="4500" /></div>
+            <div class="form-row"><label>蛋白目标 (g)</label><input type="number" id="cfgManualPro" min="40" max="300" /></div>
+            <div class="form-row"><label>碳水目标 (g)</label><input type="number" id="cfgManualCarb" min="30" max="500" /></div>
+            <div class="form-row"><label>脂肪目标 (g)</label><input type="number" id="cfgManualFat" min="20" max="150" /></div>
+          </div>
+          <div class="modal-actions">
+            <button type="submit" class="btn btn-primary">保存手动目标</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
-  <!-- 弹窗 3：菜谱详情（含三平台视频 + 一键记入今日饮食） -->
+  <!-- ==================== 弹窗 2：自定义克重记账（吃完了微调） ==================== -->
+  <div class="modal-backdrop" id="customWeightModal">
+    <div class="modal modal-sm" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <div>
+          <h3 id="cwTitle">自定义本餐克重</h3>
+          <p class="muted-tip" id="cwSub">直接修改实际吃的食物和克重（支持干重/熟重）</p>
+        </div>
+        <button class="icon-circle" data-close="customWeightModal">×</button>
+      </div>
+      <div class="modal-body">
+        <textarea id="cwInput" rows="3" class="clean-input" style="width:100%; resize:vertical;" placeholder="例如：楼下手擀面干重 80g，西兰花 150g，水煮蛋 2个"></textarea>
+        <div id="cwPreview" class="cw-preview"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" id="cwAiBtn">✨ AI 估算</button>
+          <button type="button" class="btn btn-primary" id="cwConfirmBtn">确认记入今日热量</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 弹窗 3：菜谱做法 & 三平台视频 ==================== -->
   <div class="modal-backdrop" id="detailModal">
     <div class="modal" role="dialog" aria-modal="true">
-      <div class="modal-header">
+      <div class="detail-hero-wrap">
+        <img id="detailHeroImg" src="" alt="" />
+        <button class="icon-circle detail-close-float" data-close="detailModal">×</button>
+      </div>
+      <div class="modal-header" style="border-bottom: none; padding-bottom: 6px;">
         <div>
           <h3 id="detailTitle"></h3>
           <div class="detail-meta" id="detailMeta"></div>
         </div>
-        <button class="icon-circle" data-close="detailModal">×</button>
       </div>
-      <div class="modal-body" id="detailBody"></div>
+      <div class="modal-body" id="detailBody" style="padding-top: 8px;"></div>
       <div class="modal-footer" id="detailFooter"></div>
     </div>
   </div>
 
-  <!-- 弹窗 4：收藏夹与采购清单 -->
-  <div class="modal-backdrop" id="favModal">
+  <!-- ==================== 弹窗 4：自己加一道菜到本周 ==================== -->
+  <div class="modal-backdrop" id="customDishModal">
     <div class="modal modal-sm" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3>收藏与合并采购单</h3>
-        <button class="icon-circle" data-close="favModal">×</button>
+        <h3>＋ 自己加一道本周想吃的菜</h3>
+        <button class="icon-circle" data-close="customDishModal">×</button>
       </div>
-      <div class="modal-body" id="favBody"></div>
+      <form id="customDishForm" class="modal-body">
+        <div class="form-row"><label>菜名 *</label><input type="text" id="cdName" required placeholder="例如：楼下手擀面配卤牛肉" /></div>
+        <div class="form-2col">
+          <div class="form-row">
+            <label>餐次类型</label>
+            <select id="cdCategory">
+              <option value="noodle">🍜 吃面</option>
+              <option value="rice">🍚 盖饭/拌饭</option>
+              <option value="soup">🍲 暖胃汤锅</option>
+              <option value="stirfry">🍳 快手炒菜</option>
+              <option value="breakfast">🥪 减脂早餐</option>
+            </select>
+          </div>
+          <div class="form-row"><label>预估热量 (kcal)</label><input type="number" id="cdCalories" value="420" min="80" max="1200" /></div>
+        </div>
+        <div class="form-row"><label>需要买的食材（空格分隔）*</label><input type="text" id="cdIngredients" required placeholder="例如：牛肉 西兰花 鸡蛋" /></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">加入本周菜池</button>
+        </div>
+      </form>
     </div>
   </div>
 
-  <!-- 弹窗 5：粘贴小象超市订单校准本地单价 -->
+  <!-- ==================== 弹窗 5：小象超市订单校准价 ==================== -->
   <div class="modal-backdrop" id="priceCalibModal">
     <div class="modal modal-sm" role="dialog" aria-modal="true">
       <div class="modal-header">
-        <h3>🏷️ 校准我的小象超市单价</h3>
+        <h3>🏷️ 粘贴小象订单校准单价</h3>
         <button class="icon-circle" data-close="priceCalibModal">×</button>
       </div>
       <div class="modal-body">
-        <p class="muted-tip">把小象超市（原美团买菜）订单或购物车商品文字粘贴到下面，AI 会自动提取你家前置仓的真实单价并保存（也可直接在买菜清单里点击任意价格手动修改）。</p>
-        <textarea id="xiaoxiangOrderInput" rows="5" class="clean-input" style="width:100%; resize:vertical;" placeholder="例如：&#10;鲜鸡胸肉 500g ¥11.9&#10;西兰花 1颗 ¥4.5&#10;鲜鸡蛋 12枚 ¥10.9"></textarea>
+        <p class="muted-tip">粘贴小象超市订单或购物车商品文字，AI 自动提取你家前置仓的真实单价。</p>
+        <textarea id="xiaoxiangOrderInput" rows="4" class="clean-input" style="width:100%;" placeholder="鲜鸡胸肉 500g ¥11.9&#10;西兰花 1颗 ¥4.5"></textarea>
         <div class="modal-actions">
-          <button type="button" class="btn btn-ghost" id="resetPricesBtn">恢复默认参考价</button>
-          <button type="button" class="btn btn-primary" id="runPriceCalibBtn">✨ AI 提取并保存</button>
+          <button type="button" class="btn btn-ghost" id="resetPricesBtn">恢复默认价</button>
+          <button type="button" class="btn btn-primary" id="runPriceCalibBtn">✨ AI 提取保存</button>
         </div>
       </div>
     </div>

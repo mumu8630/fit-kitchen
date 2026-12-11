@@ -1,14 +1,13 @@
-// 下周减脂食谱智能规划（预算 × 热量双约束 + 小象超市参考价库 + AI 校准）
+// 轻食厨房 V2 · 美食图映射 + 智能三步流转 + 蔬菜太杂一键替菜收敛 + 小象价库
 
-const STORAGE_WEEK_PLAN = 'fit_kitchen_week_plan_v1';
+const STORAGE_FLOW_V2 = 'fit_kitchen_flow_v2';
 const STORAGE_GROCERY_CHECKED = 'fit_kitchen_grocery_checked_v1';
 const STORAGE_CUSTOM_PRICES = 'fit_kitchen_xiaoxiang_prices_v1';
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
-// 小象超市（原美团买菜）常见减脂食材参考价库（按常见购买规格与均价）
+// 小象超市（原美团买菜）常见减脂食材参考价库
 const XIAOXIANG_DEFAULT_PRICES = {
-  // 肉蛋海鲜（高蛋白）
   '鸡胸肉': { unitPrice: 13.9, unitLabel: '500g', mealsPerUnit: 3.5, costPerMeal: 4.0 },
   '去皮鸡腿肉': { unitPrice: 16.9, unitLabel: '500g', mealsPerUnit: 3, costPerMeal: 5.6 },
   '猪里脊': { unitPrice: 15.9, unitLabel: '400g', mealsPerUnit: 3, costPerMeal: 5.3 },
@@ -20,8 +19,6 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '鱿鱼': { unitPrice: 18.9, unitLabel: '300g', mealsPerUnit: 2, costPerMeal: 9.5 },
   '鸡蛋': { unitPrice: 11.9, unitLabel: '12枚', mealsPerUnit: 6, costPerMeal: 2.0 },
   '鸡爪': { unitPrice: 19.9, unitLabel: '500g', mealsPerUnit: 2, costPerMeal: 10.0 },
-
-  // 蔬菜菌菇
   '西兰花': { unitPrice: 4.9, unitLabel: '1颗', mealsPerUnit: 2, costPerMeal: 2.5 },
   '包菜': { unitPrice: 2.9, unitLabel: '1颗', mealsPerUnit: 3, costPerMeal: 1.0 },
   '番茄': { unitPrice: 5.5, unitLabel: '500g', mealsPerUnit: 2.5, costPerMeal: 2.2 },
@@ -47,8 +44,6 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '土豆': { unitPrice: 3.9, unitLabel: '500g', mealsPerUnit: 3, costPerMeal: 1.3 },
   '山药': { unitPrice: 8.9, unitLabel: '500g', mealsPerUnit: 3, costPerMeal: 3.0 },
   '泡菜': { unitPrice: 8.9, unitLabel: '300g', mealsPerUnit: 3, costPerMeal: 3.0 },
-
-  // 主食与豆奶制品
   '豆腐': { unitPrice: 2.9, unitLabel: '1盒', mealsPerUnit: 2, costPerMeal: 1.5 },
   '豆皮': { unitPrice: 4.5, unitLabel: '250g', mealsPerUnit: 3, costPerMeal: 1.5 },
   '荞麦面': { unitPrice: 9.9, unitLabel: '500g', mealsPerUnit: 7, costPerMeal: 1.4 },
@@ -67,19 +62,83 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '皮蛋': { unitPrice: 9.9, unitLabel: '4枚', mealsPerUnit: 4, costPerMeal: 2.5 }
 };
 
+// 为 105 道菜精准匹配 12 张本地高清美食封面图
+function getRecipeImage(recipe) {
+  if (!recipe) return 'images/rice-chicken.jpg';
+  const name = recipe.name || '';
+  const cat = recipe.category || '';
+  const ings = (recipe.ingredients || []).join(' ');
+
+  if (cat === 'breakfast') {
+    if (/燕麦杯|酸奶|紫薯|粥|松饼/.test(name)) return 'images/breakfast-oats.jpg';
+    return 'images/breakfast-toast.jpg';
+  }
+  if (cat === 'cold' || cat === 'sauce') return 'images/cold-salad.jpg';
+  if (cat === 'noodle') {
+    if (/凉|拌|冷|油泼/.test(name)) return 'images/noodle-cold.jpg';
+    return 'images/noodle-soup.jpg';
+  }
+  if (cat === 'ricecooker') {
+    if (/虾|鱼|蒸蛋/.test(name)) return 'images/rice-shrimp.jpg';
+    return 'images/ricecooker-tomato.jpg';
+  }
+  if (cat === 'soup') {
+    if (/泡菜|酸汤|肥牛|寿喜/.test(name)) return 'images/soup-kimchi.jpg';
+    return 'images/soup-tofu.jpg';
+  }
+  if (cat === 'rice') {
+    if (/牛|肥牛/.test(name) || ings.includes('牛肉')) return 'images/rice-beef.jpg';
+    if (/虾|鱼/.test(name) || ings.includes('虾仁')) return 'images/rice-shrimp.jpg';
+    return 'images/rice-chicken.jpg';
+  }
+  // stirfry
+  if (/牛|里脊/.test(name)) return 'images/rice-beef.jpg';
+  if (/虾|鱼|鱿鱼/.test(name)) return 'images/rice-shrimp.jpg';
+  if (/鸡/.test(name)) return 'images/rice-chicken.jpg';
+  return 'images/stirfry-veg.jpg';
+}
+
+function loadFlowState() {
+  const def = {
+    stage: 'pick', // 'pick' | 'shop' | 'execute'
+    weeklyBudgetYuan: 150,
+    pickedIds: [],
+    customDishes: [], // 用户自己加的菜
+    extraGroceries: [], // 用户手动加到买菜清单的菜
+    schedule: null // { startDate, days: [{ date, title, dayLabel, targetKcal, meals: [...] }] }
+  };
+  try {
+    const raw = localStorage.getItem(STORAGE_FLOW_V2);
+    return raw ? { ...def, ...JSON.parse(raw) } : def;
+  } catch {
+    return def;
+  }
+}
+
+function saveFlowState(flow) {
+  try { localStorage.setItem(STORAGE_FLOW_V2, JSON.stringify(flow)); } catch {}
+}
+
 function loadCustomPrices() {
   try {
     const raw = localStorage.getItem(STORAGE_CUSTOM_PRICES);
     return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
+  } catch { return {}; }
 }
 
 function saveCustomPrices(map) {
+  try { localStorage.setItem(STORAGE_CUSTOM_PRICES, JSON.stringify(map)); } catch {}
+}
+
+function loadGroceryChecked() {
   try {
-    localStorage.setItem(STORAGE_CUSTOM_PRICES, JSON.stringify(map));
-  } catch {}
+    const raw = localStorage.getItem(STORAGE_GROCERY_CHECKED);
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+}
+
+function saveGroceryChecked(map) {
+  try { localStorage.setItem(STORAGE_GROCERY_CHECKED, JSON.stringify(map)); } catch {}
 }
 
 function getIngredientPriceInfo(ingName, customPrices) {
@@ -100,49 +159,8 @@ function getIngredientPriceInfo(ingName, customPrices) {
 function estimateRecipeCost(recipe, customPrices) {
   if (!recipe || !Array.isArray(recipe.ingredients)) return 6;
   return Number(
-    recipe.ingredients
-      .reduce((sum, ing) => sum + getIngredientPriceInfo(ing, customPrices).costPerMeal, 0)
-      .toFixed(1)
+    recipe.ingredients.reduce((s, ing) => s + getIngredientPriceInfo(ing, customPrices).costPerMeal, 0).toFixed(1)
   );
-}
-
-function loadSavedWeekPlan() {
-  try {
-    const raw = localStorage.getItem(STORAGE_WEEK_PLAN);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function saveWeekPlan(plan) {
-  try {
-    localStorage.setItem(STORAGE_WEEK_PLAN, JSON.stringify(plan));
-  } catch {}
-}
-
-function loadGroceryChecked() {
-  try {
-    const raw = localStorage.getItem(STORAGE_GROCERY_CHECKED);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveGroceryChecked(map) {
-  try {
-    localStorage.setItem(STORAGE_GROCERY_CHECKED, JSON.stringify(map));
-  } catch {}
-}
-
-function getNextMondayIso(baseDateStr) {
-  const [y, m, d] = baseDateStr.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
-  const dow = dt.getUTCDay();
-  const daysToNextMon = dow === 0 ? 1 : (8 - dow);
-  dt.setUTCDate(dt.getUTCDate() + daysToNextMon);
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
 }
 
 function formatShortDateWithWeekday(iso) {
@@ -151,234 +169,166 @@ function formatShortDateWithWeekday(iso) {
   return `${WEEKDAY_NAMES[dt.getUTCDay()]} · ${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
-function filterPoolForPlan(recipes, excludeText, cookwareFilter) {
-  const excludes = String(excludeText || '')
-    .split(/[\s,，、;；]+/)
-    .map(s => s.trim().toLowerCase())
-    .filter(Boolean);
-
-  return recipes.filter(r => {
-    if (r.category === 'sauce') return false;
-    if (cookwareFilter && cookwareFilter !== 'all' && !r.cookwares.includes(cookwareFilter)) {
-      if (!r.cookwares.includes('免开火')) return false;
-    }
-    if (excludes.length) {
-      const hay = `${r.name} ${r.ingredients.join(' ')}`.toLowerCase();
-      if (excludes.some(ex => hay.includes(ex))) return false;
-    }
-    return true;
-  });
+function getAllCatalogRecipes(flow) {
+  const custom = (flow && Array.isArray(flow.customDishes)) ? flow.customDishes : [];
+  return [...custom, ...RECIPES];
 }
 
-// 预算 × 热量双约束选菜：计算“小象结账新增整包成本”，预算紧时自动复用已买食材做出不同菜式
-function pickBestRecipe(pool, targetKcal, usedIds, options = {}) {
-  if (!pool.length) return null;
-  const { preferLowCarb = false, budgetYuan = 150, usedIngs = new Set(), customPrices = {} } = options;
+function getPickedRecipes(flow) {
+  const all = getAllCatalogRecipes(flow);
+  const map = new Map(all.map(r => [r.id, r]));
+  return (flow.pickedIds || []).map(id => map.get(id)).filter(Boolean);
+}
+
+// 一键按预算智能预选 8~9 道涵盖早/午/晚的高复用减脂菜
+function smartPreselectForBudget(budgetYuan, customPrices) {
+  const prices = customPrices || loadCustomPrices();
   const isTight = budgetYuan <= 120;
-  const isMid = budgetYuan > 120 && budgetYuan <= 180;
-  // 极省/均衡预算允许高性价比菜谱一周适度复用，让小象整包下单总价贴合预算
-  const fresh = (isTight || isMid) ? pool : pool.filter(r => !usedIds.has(r.id));
-  const candidates = fresh.length ? fresh : pool;
+  const usedIngs = new Set();
+  const chosen = [];
 
-  const newPackWeight = isTight ? 60 : isMid ? 34 : 3;
-  const mealCostWeight = isTight ? 18 : isMid ? 10 : 0;
-
-  const scored = candidates.map(r => {
-    const calDiff = Math.abs(r.calories - targetKcal) * 0.4;
-    const proBonus = r.protein * 1.4;
-    const carbPenalty = preferLowCarb ? r.carbs * 0.9 : 0;
-    const repeatPenalty = usedIds.has(r.id) ? (isTight ? 55 : 140) : 0;
-
-    // 新增整包采购成本：如果某样食材本周还没买过，加上它在小象买 1 包的真实单价惩罚
-    let newPackCost = 0;
-    let reuseCount = 0;
-    r.ingredients.forEach(ing => {
-      if (usedIngs.has(ing)) {
-        reuseCount++;
-      } else {
-        newPackCost += getIngredientPriceInfo(ing, customPrices).unitPrice;
+  const pickFrom = (catFilter, count) => {
+    const pool = RECIPES.filter(r => catFilter(r) && !chosen.includes(r.id));
+    for (let k = 0; k < count; k++) {
+      const scored = pool
+        .filter(r => !chosen.includes(r.id))
+        .map(r => {
+          let newCost = 0;
+          let reuse = 0;
+          r.ingredients.forEach(ing => {
+            if (usedIngs.has(ing)) reuse++;
+            else newCost += getIngredientPriceInfo(ing, prices).unitPrice;
+          });
+          const mealCost = estimateRecipeCost(r, prices);
+          const score = (isTight ? newCost * 40 + mealCost * 12 : newCost * 12) - reuse * 28 - r.protein * 1.1 + Math.random() * 25;
+          return { r, score };
+        });
+      scored.sort((a, b) => a.score - b.score);
+      if (scored[0]) {
+        chosen.push(scored[0].r.id);
+        scored[0].r.ingredients.forEach(i => usedIngs.add(i));
       }
+    }
+  };
+
+  pickFrom(r => r.category === 'breakfast', 2);
+  pickFrom(r => ['rice', 'noodle', 'ricecooker'].includes(r.category), 4);
+  pickFrom(r => ['soup', 'stirfry', 'cold'].includes(r.category), 3);
+  return chosen;
+}
+
+// ==================== 核心：智能食材分散度分析与一键替菜建议 ====================
+
+function analyzeIngredientFragmentation(pickedRecipes, customPrices) {
+  const prices = customPrices || loadCustomPrices();
+  const vegSet = new Set(QUICK_INGREDIENTS[1].items);
+  const meatSet = new Set(QUICK_INGREDIENTS[0].items);
+
+  const vegCounts = new Map();
+  const meatCounts = new Map();
+  const allCounts = new Map();
+
+  pickedRecipes.forEach(r => {
+    (r.ingredients || []).forEach(ing => {
+      allCounts.set(ing, (allCounts.get(ing) || 0) + 1);
+      if (vegSet.has(ing)) vegCounts.set(ing, (vegCounts.get(ing) || 0) + 1);
+      if (meatSet.has(ing)) meatCounts.set(ing, (meatCounts.get(ing) || 0) + 1);
     });
-
-    const mealCost = estimateRecipeCost(r, customPrices);
-    const reuseBonus = reuseCount * (isTight ? 36 : isMid ? 18 : 6);
-    const jitter = Math.random() * (isTight ? 20 : 40);
-
-    return {
-      r,
-      cost: calDiff + carbPenalty + repeatPenalty + newPackCost * newPackWeight + mealCost * mealCostWeight - proBonus - reuseBonus + jitter
-    };
   });
 
-  scored.sort((a, b) => a.cost - b.cost);
-  return scored[0].r;
-}
+  const vegCount = vegCounts.size;
+  const meatCount = meatCounts.size;
+  const tooManyVegs = vegCount > 6;
+  const tooManyMeats = meatCount > 4;
 
-function toMealSlot(recipe, mealType, targetKcal, customPrices) {
-  if (!recipe) {
-    return {
-      mealType,
-      recipeId: null,
-      name: '自选高蛋白轻食',
-      kcal: targetKcal,
-      protein: 25,
-      carbs: 30,
-      fat: 8,
-      estCost: 6,
-      ingredients: ['鸡蛋', '生菜'],
-      portionNote: ''
+  const suggestions = [];
+  if (!tooManyVegs && !tooManyMeats) {
+    return { vegCount, meatCount, tooManyVegs, tooManyMeats, suggestions };
+  }
+
+  // 找出仅出现 1 次的“孤立蔬菜/肉类”
+  const orphanIngs = new Set();
+  if (tooManyVegs) {
+    for (const [ing, c] of vegCounts.entries()) if (c === 1) orphanIngs.add(ing);
+  }
+  if (tooManyMeats) {
+    for (const [ing, c] of meatCounts.entries()) if (c === 1) orphanIngs.add(ing);
+  }
+
+  // 核心高频食材（已经买了 >=2 次，或本次保留的核心）
+  const coreIngs = new Set(Array.from(allCounts.entries()).filter(([, c]) => c >= 2).map(([k]) => k));
+  const pickedIdSet = new Set(pickedRecipes.map(r => r.id));
+
+  // 找出包含孤立食材最多的菜，优先给出替换方案
+  const culpritRecipes = pickedRecipes
+    .map(r => ({
+      recipe: r,
+      orphans: (r.ingredients || []).filter(i => orphanIngs.has(i))
+    }))
+    .filter(x => x.orphans.length > 0)
+    .sort((a, b) => b.orphans.length - a.orphans.length);
+
+  for (const { recipe: fromR, orphans } of culpritRecipes) {
+    if (suggestions.length >= 3) break;
+
+    // 寻找同分类（或相近正餐类）、热量接近、且不引入新孤立食材的替代菜
+    const sameGroup = r => {
+      if (r.category === fromR.category) return true;
+      if (['rice', 'noodle', 'ricecooker'].includes(fromR.category) && ['rice', 'noodle', 'ricecooker'].includes(r.category)) return true;
+      if (['soup', 'stirfry', 'cold'].includes(fromR.category) && ['soup', 'stirfry', 'cold'].includes(r.category)) return true;
+      return false;
     };
-  }
-  const diff = targetKcal - recipe.calories;
-  let portionNote = '';
-  let extraKcal = 0;
-  let extraPro = 0;
-  let extraCarb = 0;
-  let extraFat = 0;
 
-  if (diff >= 180) {
-    portionNote = '+ 1颗水煮蛋 & 半碗杂粮饭(约80g)';
-    extraKcal = 170; extraPro = 9; extraCarb = 21; extraFat = 5;
-  } else if (diff >= 100) {
-    portionNote = '+ 1颗水煮蛋或1杯无糖豆浆';
-    extraKcal = 90; extraPro = 8; extraCarb = 4; extraFat = 5;
-  } else if (diff <= -120) {
-    portionNote = '主食减量 1/3 控制热量';
-    extraKcal = -90; extraCarb = -22;
-  }
+    const candidates = RECIPES
+      .filter(r => !pickedIdSet.has(r.id) && r.category !== 'sauce' && sameGroup(r))
+      .map(r => {
+        const calDiff = Math.abs(r.calories - fromR.calories);
+        if (calDiff > 160) return null;
+        // 替代菜不能再包含新的孤立蔬菜/肉
+        const newVegMeat = r.ingredients.filter(i => (vegSet.has(i) || meatSet.has(i)) && !allCounts.has(i));
+        if (newVegMeat.length > 0) return null;
+        const reuseHits = r.ingredients.filter(i => coreIngs.has(i) || (allCounts.has(i) && !orphanIngs.has(i))).length;
+        return { r, score: reuseHits * 30 - calDiff * 0.2 };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.score - a.score);
 
-  return {
-    mealType,
-    recipeId: recipe.id,
-    name: recipe.name,
-    kcal: Math.max(120, Math.round(recipe.calories + extraKcal)),
-    protein: Math.max(5, Math.round(recipe.protein + extraPro)),
-    carbs: Math.max(5, Math.round(recipe.carbs + extraCarb)),
-    fat: Math.max(2, Math.round(recipe.fat + extraFat)),
-    estCost: estimateRecipeCost(recipe, customPrices),
-    ingredients: [...recipe.ingredients],
-    portionNote
-  };
-}
-
-function generateLocalWeekPlan({ startDate, fpCache, syncCfg, overrideKcal, weeklyBudgetYuan, excludeText, cookwareFilter, customPrices }) {
-  const prices = customPrices || loadCustomPrices();
-  const budgetYuan = Number(weeklyBudgetYuan) > 0 ? Number(weeklyBudgetYuan) : 150;
-  // 按周预算反推平均每餐成本上限（留出余量应对整包采购）
-  const avgMealBudget = budgetYuan / 21;
-  const maxBfCost = Math.max(3.5, avgMealBudget * 0.75);
-  const maxMainCost = Math.max(5.5, avgMealBudget * 1.15);
-
-  const pool = filterPoolForPlan(RECIPES, excludeText, cookwareFilter);
-  const bfPool = pool.filter(r => r.category === 'breakfast');
-  const lunchPool = pool.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category));
-  const dinnerPool = pool.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category));
-
-  const usedIds = new Set();
-  const usedIngs = new Set();
-  const days = [];
-
-  const markUsed = r => {
-    if (!r) return;
-    usedIds.add(r.id);
-    r.ingredients.forEach(i => usedIngs.add(i));
-  };
-
-  for (let i = 0; i < 7; i++) {
-    const dateStr = addDaysIso(startDate, i);
-    const budget = computeDailyBudget(dateStr, fpCache, syncCfg);
-    const targetKcal = overrideKcal > 0 ? overrideKcal : budget.targetKcal;
-    const isLowCarb = budget.dayLabel.includes('低碳') || budget.dayType === 'rest';
-
-    const bfTarget = Math.round(targetKcal * 0.25);
-    const lunchTarget = Math.round(targetKcal * 0.40);
-    const dinnerTarget = Math.round(targetKcal * 0.35);
-
-    const bf = pickBestRecipe(bfPool.length ? bfPool : pool, bfTarget, usedIds, {
-      preferLowCarb: false, budgetYuan, usedIngs, customPrices: prices
-    });
-    markUsed(bf);
-
-    const lunch = pickBestRecipe(lunchPool.length ? lunchPool : pool, lunchTarget, usedIds, {
-      preferLowCarb: isLowCarb, budgetYuan, usedIngs, customPrices: prices
-    });
-    markUsed(lunch);
-
-    const dinner = pickBestRecipe(dinnerPool.length ? dinnerPool : pool, dinnerTarget, usedIds, {
-      preferLowCarb: true, budgetYuan, usedIngs, customPrices: prices
-    });
-    markUsed(dinner);
-
-    days.push({
-      date: dateStr,
-      title: formatShortDateWithWeekday(dateStr),
-      dayLabel: budget.linked ? budget.dayLabel : `目标 ${targetKcal} kcal`,
-      targetKcal,
-      meals: [
-        toMealSlot(bf, 'breakfast', bfTarget, prices),
-        toMealSlot(lunch, 'lunch', lunchTarget, prices),
-        toMealSlot(dinner, 'dinner', dinnerTarget, prices)
-      ]
-    });
-  }
-
-  return {
-    id: 'wp-' + Date.now(),
-    source: 'local',
-    startDate,
-    targetKcalBase: overrideKcal || computeDailyBudget(startDate, fpCache, syncCfg).targetKcal,
-    weeklyBudgetYuan: budgetYuan,
-    excludeText: excludeText || '',
-    cookwareFilter: cookwareFilter || 'all',
-    createdAt: Date.now(),
-    days
-  };
-}
-
-function swapSingleMeal(plan, dayIndex, mealType, excludeText, cookwareFilter, customPrices) {
-  const prices = customPrices || loadCustomPrices();
-  const day = plan.days[dayIndex];
-  if (!day) return plan;
-  const pool = filterPoolForPlan(RECIPES, excludeText, cookwareFilter);
-  const subPool = mealType === 'breakfast'
-    ? pool.filter(r => r.category === 'breakfast')
-    : mealType === 'lunch'
-      ? pool.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category))
-      : pool.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category));
-
-  const usedThisWeek = new Set();
-  const usedIngs = new Set();
-  plan.days.forEach(d => d.meals.forEach(m => {
-    if (m.recipeId) usedThisWeek.add(m.recipeId);
-    (m.ingredients || []).forEach(i => usedIngs.add(i));
-  }));
-
-  const ratio = mealType === 'breakfast' ? 0.25 : mealType === 'lunch' ? 0.40 : 0.35;
-  const target = Math.round(day.targetKcal * ratio);
-  const picked = pickBestRecipe(subPool.length ? subPool : pool, target, usedThisWeek, {
-    preferLowCarb: mealType === 'dinner', budgetYuan: plan.weeklyBudgetYuan || 150, usedIngs, customPrices: prices
-  });
-  const idx = day.meals.findIndex(m => m.mealType === mealType);
-  if (idx >= 0 && picked) {
-    day.meals[idx] = toMealSlot(picked, mealType, target, prices);
-  }
-  return plan;
-}
-
-// 汇总下周分类采购清单 + 小象超市预计分项价格与总花费
-function buildWeeklyGroceryList(plan, customPrices) {
-  if (!plan || !Array.isArray(plan.days)) return { groups: [], totalCost: 0 };
-  const prices = customPrices || loadCustomPrices();
-
-  const counts = new Map();
-  plan.days.forEach(d => {
-    d.meals.forEach(m => {
-      (m.ingredients || []).forEach(ing => {
-        const clean = String(ing).trim();
-        if (!clean) return;
-        counts.set(clean, (counts.get(clean) || 0) + 1);
+    if (candidates.length > 0) {
+      const toR = candidates[0].r;
+      const savedYuan = Number(
+        orphans.reduce((s, ing) => s + getIngredientPriceInfo(ing, prices).unitPrice, 0).toFixed(1)
+      );
+      suggestions.push({
+        fromId: fromR.id,
+        fromName: fromR.name,
+        toId: toR.id,
+        toName: toR.name,
+        toCalories: toR.calories,
+        savedIngredients: orphans,
+        savedYuan,
+        reason: `「${fromR.name}」单独用到了 ${orphans.join('、')}，换成「${toR.name}」可直接复用已买食材，少买 ${orphans.length} 样菜（约省 ¥${savedYuan}）`
       });
+    }
+  }
+
+  return { vegCount, meatCount, tooManyVegs, tooManyMeats, suggestions };
+}
+
+// 汇总已选菜品 + 手动加菜 的分类小象采购清单
+function buildGroceryFromPicked(pickedRecipes, extraGroceries, customPrices) {
+  const prices = customPrices || loadCustomPrices();
+  const counts = new Map();
+
+  pickedRecipes.forEach(r => {
+    (r.ingredients || []).forEach(ing => {
+      const clean = String(ing).trim();
+      if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
     });
+  });
+
+  (extraGroceries || []).forEach(extra => {
+    const clean = String(extra).trim();
+    if (clean && !counts.has(clean)) counts.set(clean, 1);
   });
 
   const proteinSet = new Set(QUICK_INGREDIENTS[0].items);
@@ -407,10 +357,8 @@ function buildWeeklyGroceryList(plan, customPrices) {
         unitLabel: pInfo.unitLabel,
         unitPrice: pInfo.unitPrice,
         estYuan,
-        isCustomPrice: pInfo.isCustom,
         hint: `${packs}×${pInfo.unitLabel}`
       };
-
       if (proteinSet.has(name)) groups[0].items.push(entry);
       else if (vegSet.has(name)) groups[1].items.push(entry);
       else groups[2].items.push(entry);
@@ -422,7 +370,84 @@ function buildWeeklyGroceryList(plan, customPrices) {
   };
 }
 
-// 用 AI 解析用户粘贴的小象超市订单/购物车文本，自动校准本地单价
+// ==================== 买菜确认后：把已选菜编排为本周 7 天饮食计划 ====================
+
+function toScheduleMeal(recipe, mealType, targetKcal) {
+  const diff = targetKcal - recipe.calories;
+  let portionNote = '';
+  let extraKcal = 0, extraPro = 0, extraCarb = 0, extraFat = 0;
+
+  if (diff >= 180) {
+    portionNote = '建议配 1颗水煮蛋 + 半碗杂粮饭(80g)';
+    extraKcal = 170; extraPro = 9; extraCarb = 21; extraFat = 5;
+  } else if (diff >= 100) {
+    portionNote = '建议配 1颗水煮蛋或1杯无糖豆浆';
+    extraKcal = 90; extraPro = 8; extraCarb = 4; extraFat = 5;
+  } else if (diff <= -120) {
+    portionNote = '主食减量 1/3 更贴合今日预算';
+    extraKcal = -90; extraCarb = -22;
+  }
+
+  return {
+    id: `m-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    mealType,
+    recipeId: recipe.id,
+    name: recipe.name,
+    image: getRecipeImage(recipe),
+    kcal: Math.max(120, Math.round(recipe.calories + extraKcal)),
+    protein: Math.max(5, Math.round(recipe.protein + extraPro)),
+    carbs: Math.max(5, Math.round(recipe.carbs + extraCarb)),
+    fat: Math.max(2, Math.round(recipe.fat + extraFat)),
+    ingredients: [...(recipe.ingredients || [])],
+    portionNote,
+    status: 'pending', // 'pending' | 'perfect' | 'custom'
+    loggedKcal: null,
+    loggedSummary: ''
+  };
+}
+
+function buildScheduleFromPicked(pickedRecipes, startDate, fpCache, syncCfg) {
+  const allPool = pickedRecipes.length ? pickedRecipes : RECIPES.slice(0, 9);
+  const bfPool = allPool.filter(r => r.category === 'breakfast');
+  const lunchPool = allPool.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category));
+  const dinnerPool = allPool.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category));
+
+  // 若用户没选早餐/晚餐，从总库里补 2 道极简不增加采购负担的默认项
+  const safeBf = bfPool.length ? bfPool : RECIPES.filter(r => r.category === 'breakfast').slice(0, 3);
+  const safeLunch = lunchPool.length ? lunchPool : allPool;
+  const safeDinner = dinnerPool.length ? dinnerPool : allPool;
+
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const dateStr = addDaysIso(startDate, i);
+    const budget = computeDailyBudget(dateStr, fpCache, syncCfg);
+    const targetKcal = budget.targetKcal;
+
+    const bf = safeBf[i % safeBf.length];
+    const lunch = safeLunch[i % safeLunch.length];
+    // 尽量避免午晚餐同一道菜
+    let dinner = safeDinner[(i + 1) % safeDinner.length];
+    if (dinner.id === lunch.id && safeDinner.length > 1) {
+      dinner = safeDinner[(i + 2) % safeDinner.length];
+    }
+
+    days.push({
+      date: dateStr,
+      title: formatShortDateWithWeekday(dateStr),
+      dayLabel: budget.linked ? budget.dayLabel : `目标 ${targetKcal} kcal`,
+      targetKcal,
+      meals: [
+        toScheduleMeal(bf, 'breakfast', Math.round(targetKcal * 0.25)),
+        toScheduleMeal(lunch, 'lunch', Math.round(targetKcal * 0.40)),
+        toScheduleMeal(dinner, 'dinner', Math.round(targetKcal * 0.35))
+      ]
+    });
+  }
+
+  return { startDate, createdAt: Date.now(), days };
+}
+
+// AI 解析小象订单文本校准本地单价
 async function calibratePricesFromXiaoxiangText(rawText, aiConfig) {
   if (!aiConfig || !aiConfig.enabled || !aiConfig.apiKey || !aiConfig.baseUrl) {
     throw new Error('未检测到可用 AI 配置（请在 FitPulse 开启 AI 并同步一次）');
@@ -431,16 +456,13 @@ async function calibratePricesFromXiaoxiangText(rawText, aiConfig) {
   const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
   const knownNames = Object.keys(XIAOXIANG_DEFAULT_PRICES).join('、');
 
-  const prompt = `从用户粘贴的小象超市/买菜订单文本中提取食材单价，映射到以下标准食材名（若匹配）：${knownNames}。
-只返回纯 JSON 对象，格式如：{"鸡胸肉":{"unitPrice":11.9,"unitLabel":"500g"},"西兰花":{"unitPrice":4.5,"unitLabel":"1颗"}}。
+  const prompt = `从用户粘贴的小象超市订单文本中提取食材单价，映射到以下标准食材名：${knownNames}。
+只返回纯 JSON 对象，格式如：{"鸡胸肉":{"unitPrice":11.9,"unitLabel":"500g"}}。
 用户输入：${rawText}`;
 
   const res = await fetch(endpoint, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${aiConfig.apiKey}`
-    },
+    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aiConfig.apiKey}` },
     body: JSON.stringify({
       model: aiConfig.model || 'gpt-4o-mini',
       temperature: 0.1,
@@ -472,95 +494,13 @@ async function calibratePricesFromXiaoxiangText(rawText, aiConfig) {
   return { updated, prices: current };
 }
 
-async function generateAiWeekPlan({ startDate, fpCache, syncCfg, overrideKcal, weeklyBudgetYuan, excludeText, cookwareFilter, aiConfig }) {
-  if (!aiConfig || !aiConfig.enabled || !aiConfig.apiKey || !aiConfig.baseUrl) {
-    throw new Error('未检测到可用 AI 配置（请在 FitPulse 开启 AI 并同步一次，或直接用「生成下周食谱」）');
-  }
-  const base = aiConfig.baseUrl.replace(/\/+$/, '');
-  const endpoint = base.endsWith('/chat/completions') ? base : `${base}/chat/completions`;
-  const budgetYuan = Number(weeklyBudgetYuan) > 0 ? Number(weeklyBudgetYuan) : 150;
-
-  const daySpecs = [];
-  for (let i = 0; i < 7; i++) {
-    const dateStr = addDaysIso(startDate, i);
-    const b = computeDailyBudget(dateStr, fpCache, syncCfg);
-    daySpecs.push({
-      date: dateStr,
-      dayLabel: b.linked ? b.dayLabel : '常规减脂日',
-      targetKcal: overrideKcal > 0 ? overrideKcal : b.targetKcal
-    });
-  }
-
-  const prompt = `你是专业中国减脂营养师，熟悉小象超市（原美团买菜）食材价格。请根据用户下周每天的热量目标和「一周买菜总预算 ¥${budgetYuan}」，生成接地气、高性价比、食材复用率高的一周中国胃减脂食谱。
-用户厨具：${cookwareFilter === 'all' ? '炒锅、电热锅、电饭煲' : cookwareFilter}
-忌口/备注：${excludeText || '无'}
-下周每日目标：${JSON.stringify(daySpecs)}
-
-严格只输出纯 JSON 对象（不要 Markdown 代码块），格式：
-{"days":[{"date":"2026-12-14","dayLabel":"训练日","targetKcal":1800,"meals":[{"mealType":"breakfast","name":"无面粉燕麦蛋饼","kcal":380,"protein":24,"carbs":42,"fat":10,"ingredients":["燕麦","鸡蛋"],"portionNote":"燕麦35g+鸡蛋2个"}]}]}`;
-
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${aiConfig.apiKey}`
-    },
-    body: JSON.stringify({
-      model: aiConfig.model || 'gpt-4o-mini',
-      temperature: 0.4,
-      messages: [
-        { role: 'system', content: '你只输出合法的 JSON 对象。' },
-        { role: 'user', content: prompt }
-      ]
-    })
-  });
-
-  if (!res.ok) throw new Error(`AI 请求失败 (${res.status})`);
-  const data = await res.json();
-  const content = data?.choices?.[0]?.message?.content || '';
-  const match = content.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error('AI 返回内容无法解析');
-  const parsed = JSON.parse(match[0]);
-  if (!parsed || !Array.isArray(parsed.days) || !parsed.days.length) {
-    throw new Error('AI 未返回完整的 7 天食谱');
-  }
-
-  return {
-    id: 'wp-ai-' + Date.now(),
-    source: 'ai',
-    startDate,
-    targetKcalBase: overrideKcal || daySpecs[0].targetKcal,
-    weeklyBudgetYuan: budgetYuan,
-    excludeText: excludeText || '',
-    cookwareFilter: cookwareFilter || 'all',
-    createdAt: Date.now(),
-    days: parsed.days.map((d, i) => ({
-      date: d.date || daySpecs[i]?.date || addDaysIso(startDate, i),
-      title: formatShortDateWithWeekday(d.date || daySpecs[i]?.date || addDaysIso(startDate, i)),
-      dayLabel: d.dayLabel || daySpecs[i]?.dayLabel || '减脂日',
-      targetKcal: Number(d.targetKcal) || daySpecs[i]?.targetKcal || 1800,
-      meals: (d.meals || []).map(m => ({
-        mealType: m.mealType || 'lunch',
-        recipeId: null,
-        name: String(m.name || '减脂餐'),
-        kcal: Math.round(Number(m.kcal) || 450),
-        protein: Math.round(Number(m.protein) || 30),
-        carbs: Math.round(Number(m.carbs) || 45),
-        fat: Math.round(Number(m.fat) || 10),
-        ingredients: Array.isArray(m.ingredients) ? m.ingredients : [],
-        portionNote: m.portionNote || ''
-      }))
-    }))
-  };
-}
-
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     XIAOXIANG_DEFAULT_PRICES,
-    getNextMondayIso,
-    estimateRecipeCost,
-    generateLocalWeekPlan,
-    swapSingleMeal,
-    buildWeeklyGroceryList
+    getRecipeImage,
+    smartPreselectForBudget,
+    analyzeIngredientFragmentation,
+    buildGroceryFromPicked,
+    buildScheduleFromPicked
   };
 }
