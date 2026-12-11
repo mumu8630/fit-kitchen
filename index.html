@@ -43,37 +43,15 @@
         <button class="step-pill" data-stage="execute"><span class="step-idx">3</span> 今日执行</button>
       </div>
 
-      <!-- Step 1: 视觉挑菜 + 真随机分餐推荐 -->
+      <!-- Step 1: 极简分餐挑菜（只展示你设了数量的早/午/晚板块，每板块独立口味倾向） -->
       <div id="stagePick" class="stage-pane" style="display: none;">
-        <div class="random-deck">
-          <div class="deck-head">
+        <div class="random-deck compact-deck">
+          <div class="deck-head" style="margin-bottom:10px;">
             <div>
-              <h2>挑本周想吃的菜</h2>
-              <p>可点图自选，或设好餐数一键随机换一批</p>
+              <h2>本周要吃几顿？</h2>
+              <p>设好餐数后，在下方对应板块直接挑菜或随机抽</p>
             </div>
             <button class="btn-mini-glass" id="openCustomDishBtn">＋ 自加菜</button>
-          </div>
-
-          <!-- 个人喜好前置筛选（先选想多吃什么，全力搜相关美食） -->
-          <div class="pref-box">
-            <div class="pref-chips" id="prefChips">
-              <button class="pref-chip" data-pref="面条">🍜 爱吃面</button>
-              <button class="pref-chip active" data-pref="少米饭">🚫 少米饭</button>
-              <button class="pref-chip" data-pref="暖胃汤">🍲 暖胃汤</button>
-              <button class="pref-chip" data-pref="鱼虾">🐟 鱼虾</button>
-              <button class="pref-chip" data-pref="牛肉">🥩 牛肉</button>
-              <button class="pref-chip" data-pref="鸡肉">🐔 鸡肉</button>
-              <button class="pref-chip" data-pref="酸辣">🌶️ 酸辣</button>
-              <button class="pref-chip" data-pref="凉拌">🥗 凉拌</button>
-            </div>
-            <input type="text" id="customPrefInput" class="pref-input" placeholder="补充个人喜好（如：手擀面 豆腐 番茄），将全力优先推荐..." />
-          </div>
-
-          <!-- 预算快捷胶囊 -->
-          <div class="deck-row" id="pickBudgetPills">
-            <button class="b-pill" data-budget="100">¥100 极省</button>
-            <button class="b-pill active" data-budget="150">¥150 均衡</button>
-            <button class="b-pill" data-budget="220">¥220 品质</button>
           </div>
 
           <!-- 早 / 午 / 晚 餐数步进器 -->
@@ -81,7 +59,7 @@
             <div class="m-step">
               <span>早</span>
               <button type="button" data-step-meal="bf" data-delta="-1">−</button>
-              <b id="cntBf">2</b>
+              <b id="cntBf">0</b>
               <button type="button" data-step-meal="bf" data-delta="1">+</button>
             </div>
             <div class="m-step">
@@ -93,31 +71,31 @@
             <div class="m-step">
               <span>晚</span>
               <button type="button" data-step-meal="dinner" data-delta="-1">−</button>
-              <b id="cntDinner">3</b>
+              <b id="cntDinner">5</b>
               <button type="button" data-step-meal="dinner" data-delta="1">+</button>
             </div>
           </div>
 
-          <!-- 场景一键预设 + 随机换一批主按钮 -->
-          <div class="deck-footer">
-            <div class="preset-chips">
-              <button class="p-chip" data-preset="0,5,0">只要5顿午饭</button>
-              <button class="p-chip" data-preset="0,5,5">5天午+晚</button>
-              <button class="p-chip" data-preset="2,5,5">全周三餐</button>
-            </div>
-            <button class="btn-dice" id="autoPreselectBtn">🎲 随机推荐 / 换一批</button>
+          <!-- 预算快捷胶囊 -->
+          <div class="deck-row" id="pickBudgetPills" style="margin-bottom:0;">
+            <button class="b-pill" data-budget="100">¥100 极省</button>
+            <button class="b-pill active" data-budget="150">¥150 均衡</button>
+            <button class="b-pill" data-budget="220">¥220 品质</button>
           </div>
         </div>
 
-        <!-- 早 / 中 / 晚 分栏挑菜引导条（仅显示设置了餐数的栏位） -->
+        <!-- 只展示餐数 > 0 的板块切换条（例如只设 5午5晚，就只有 午饭 / 晚饭 两个板块） -->
         <div class="meal-slot-bar" id="pickMealSlotBar"></div>
 
-        <div class="cat-strip" id="pickCatStrip"></div>
+        <!-- 当前板块专属的极简口味倾向 + 单栏随机按钮 -->
+        <div class="slot-pref-bar" id="slotPrefBar"></div>
+
+        <!-- 当前板块的视觉美食卡片 -->
         <div class="visual-grid" id="pickGrid"></div>
 
         <!-- 底部悬浮确认条 -->
         <div class="sticky-action-bar" id="pickBottomBar">
-          <div class="sticky-info" id="pickSummaryText">已选 0 道菜</div>
+          <div class="sticky-info" id="pickSummaryText">午饭 0/5 · 晚饭 0/5</div>
           <button class="btn btn-glow" id="goToShopBtn">核对买菜 →</button>
         </div>
       </div>

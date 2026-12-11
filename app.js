@@ -11,14 +11,16 @@ const state = {
   customPrices: loadCustomPrices(),
   groceryChecked: loadGroceryChecked(),
 
-  // Step 1 选菜筛选、个人喜好、早/午/晚分栏状态
-  pickCategory: 'all',
+  // Step 1 早/午/晚分栏状态与各自独立的简单口味倾向
   activePickSlot: 'lunch', // 'breakfast' | 'lunch' | 'dinner'
   randBf: 0,
   randLunch: 5,
   randDinner: 5,
-  selectedPrefs: ['少米饭'],
-  customPrefText: '',
+  slotPrefs: {
+    breakfast: [],
+    lunch: ['面条'],
+    dinner: []
+  },
 
   // Step 3 执行视图当前查看的日期偏移 (0=今天, 1=明天, 2=后天, 0..6)
   execDayOffset: 0,
@@ -274,24 +276,47 @@ function renderCurrentFlowStage() {
   else renderStageExecute();
 }
 
-// ---------- Step 1: 视觉挑本周菜（已选菜置顶 + 喜好匹配优先 + 封面悬浮热量胶囊） ----------
-function getActivePrefTokens() {
-  const extra = state.customPrefText.split(/[\s,，、;；]+/).map(s => s.trim()).filter(Boolean);
-  return Array.from(new Set([...state.selectedPrefs, ...extra]));
-}
+const SLOT_PREF_OPTIONS = {
+  breakfast: [
+    { key: '燕麦', label: '🥣 燕麦酸奶' },
+    { key: '吐司', label: '🥪 吐司蛋饼' },
+    { key: '鸡蛋', label: '🥚 高蛋白蛋' },
+    { key: '玉米', label: '🌽 粗粮' }
+  ],
+  lunch: [
+    { key: '面条', label: '🍜 爱吃面' },
+    { key: '暖胃汤', label: '🍲 汤面/汤锅' },
+    { key: '酸辣', label: '🌶️ 辣口味' },
+    { key: '牛肉', label: '🥩 牛肉' },
+    { key: '鸡肉', label: '🐔 鸡肉' },
+    { key: '鱼虾', label: '🐟 鱼虾' }
+  ],
+  dinner: [
+    { key: '暖胃汤', label: '🍲 暖胃汤' },
+    { key: '凉拌', label: '🥗 凉拌清爽' },
+    { key: '面条', label: '🍜 轻汤面' },
+    { key: '酸辣', label: '🌶️ 辣口味' },
+    { key: '鱼虾', label: '🐟 鱼虾' },
+    { key: '牛肉', label: '🥩 牛肉' }
+  ]
+};
 
 function getEnabledPickSlots() {
   const slots = [];
-  if (state.randBf > 0) slots.push({ key: 'breakfast', label: '🌅 选早饭', target: state.randBf });
-  if (state.randLunch > 0) slots.push({ key: 'lunch', label: '☀️ 选午饭', target: state.randLunch });
-  if (state.randDinner > 0) slots.push({ key: 'dinner', label: '🌙 选晚饭', target: state.randDinner });
-  if (!slots.length) slots.push({ key: 'lunch', label: '☀️ 选午饭', target: 5 });
+  if (state.randBf > 0) slots.push({ key: 'breakfast', label: '🌅 早饭', target: state.randBf });
+  if (state.randLunch > 0) slots.push({ key: 'lunch', label: '☀️ 午饭', target: state.randLunch });
+  if (state.randDinner > 0) slots.push({ key: 'dinner', label: '🌙 晚饭', target: state.randDinner });
+  if (!slots.length) slots.push({ key: 'lunch', label: '☀️ 午饭', target: 5 });
   return slots;
 }
 
 function isRecipeSuitedForSlot(recipe, slotKey, prefTokens) {
   if (slotKey === 'breakfast') return recipe.category === 'breakfast';
-  if (slotKey === 'lunch') return ['noodle', 'ricecooker', 'rice'].includes(recipe.category);
+  if (slotKey === 'lunch') {
+    if (recipe.category === 'noodle' || recipe.category === 'ricecooker') return true;
+    if (recipe.category === 'soup' && (prefTokens || []).includes('暖胃汤')) return true;
+    return recipe.category === 'rice';
+  }
   const likesNoodle = (prefTokens || []).some(p => p.includes('面'));
   return ['soup', 'stirfry', 'cold'].includes(recipe.category) ||
     (recipe.category === 'ricecooker' && recipe.calories <= 330) ||
@@ -299,10 +324,6 @@ function isRecipeSuitedForSlot(recipe, slotKey, prefTokens) {
 }
 
 function renderStagePick() {
-  // 同步个人喜好胶囊、预算胶囊和早/午/晚餐数
-  document.querySelectorAll('#prefChips .pref-chip').forEach(b => {
-    b.classList.toggle('active', state.selectedPrefs.includes(b.dataset.pref));
-  });
   document.querySelectorAll('#pickBudgetPills .b-pill').forEach(b => {
     b.classList.toggle('active', Number(b.dataset.budget) === (state.flow.weeklyBudgetYuan || 150));
   });
@@ -310,12 +331,14 @@ function renderStagePick() {
   document.getElementById('cntLunch').textContent = state.randLunch;
   document.getElementById('cntDinner').textContent = state.randDinner;
 
-  // 渲染早/中/晚分栏引导条（只展示目标餐数 > 0 的栏位）
+  // 只展示餐数 > 0 的板块
   const slots = getEnabledPickSlots();
   if (!slots.some(s => s.key === state.activePickSlot)) {
     state.activePickSlot = slots[0].key;
   }
   const pm = state.flow.pickedByMeal || { breakfast: [], lunch: [], dinner: [] };
+  const curSlotObj = slots.find(s => s.key === state.activePickSlot) || slots[0];
+
   document.getElementById('pickMealSlotBar').innerHTML = slots.map(s => {
     const cur = (pm[s.key] || []).length;
     const isFull = cur >= s.target;
@@ -327,29 +350,36 @@ function renderStagePick() {
     `;
   }).join('');
 
-  const cats = CATEGORIES.filter(c => c.id !== 'sauce');
-  document.getElementById('pickCatStrip').innerHTML = cats.map(c => `
-    <button class="cat-pill ${state.pickCategory === c.id ? 'active' : ''}" data-pick-cat="${c.id}">${c.icon} ${c.label}</button>
-  `).join('');
+  // 当前板块专属的极简口味倾向条 + 单栏随机按钮
+  const activePrefs = state.slotPrefs[state.activePickSlot] || [];
+  const prefOpts = SLOT_PREF_OPTIONS[state.activePickSlot] || [];
+  document.getElementById('slotPrefBar').innerHTML = `
+    <div class="slot-pref-top">
+      <span class="slot-pref-title">${curSlotObj.label}倾向（可多选，不选则综合推）</span>
+      <button type="button" class="btn-slot-dice" id="randomCurrentSlotBtn">🎲 随机选${curSlotObj.target}道${curSlotObj.label.slice(-2)}</button>
+    </div>
+    <div class="slot-pref-chips">
+      ${prefOpts.map(o => `
+        <button type="button" class="sp-chip ${activePrefs.includes(o.key) ? 'active' : ''}" data-slot-pref="${o.key}">${o.label}</button>
+      `).join('')}
+    </div>
+  `;
 
+  // 只展示当前板块对应的菜谱（自动把符合当前板块口味倾向的排最前面！）
   const all = getAllCatalogRecipes(state.flow).filter(r => r.category !== 'sauce');
-  const prefTokens = getActivePrefTokens();
-  let list = state.pickCategory === 'all'
-    ? all.filter(r => isRecipeSuitedForSlot(r, state.activePickSlot, prefTokens))
-    : all.filter(r => r.category === state.pickCategory);
-
+  const prefWithLowRice = [...activePrefs, '少米饭'];
+  let list = all.filter(r => isRecipeSuitedForSlot(r, state.activePickSlot, activePrefs));
   const curSlotPicked = new Set(pm[state.activePickSlot] || []);
 
-  // 排序：当前栏已选置顶 → 按个人喜好匹配度降序
   list.sort((a, b) => {
     const pDiff = (curSlotPicked.has(b.id) ? 1 : 0) - (curSlotPicked.has(a.id) ? 1 : 0);
     if (pDiff !== 0) return pDiff;
-    return scorePreferenceMatch(b, prefTokens) - scorePreferenceMatch(a, prefTokens);
+    return scorePreferenceMatch(b, prefWithLowRice) - scorePreferenceMatch(a, prefWithLowRice);
   });
 
   document.getElementById('pickGrid').innerHTML = list.map((r, idx) => {
     const isPicked = curSlotPicked.has(r.id);
-    const delay = Math.min(idx, 10) * 20;
+    const delay = Math.min(idx, 10) * 18;
     return `
       <article class="v-card ${isPicked ? 'picked' : ''}" style="animation-delay:${delay}ms" data-toggle-pick="${r.id}">
         <div class="v-img-wrap">
@@ -369,12 +399,11 @@ function renderStagePick() {
     `;
   }).join('');
 
-  // 底部悬浮汇总（按各栏进度显示）
   syncPickedIdsFromSlots(state.flow);
   const pickedRecipes = getPickedRecipes(state.flow);
   const sumEl = document.getElementById('pickSummaryText');
   const slotSummary = slots.map(s => `${s.label.slice(-2)} ${(pm[s.key] || []).length}/${s.target}`).join(' · ');
-  sumEl.textContent = pickedRecipes.length ? slotSummary : '先选当前栏位，或点「🎲 随机推荐」';
+  sumEl.textContent = pickedRecipes.length ? slotSummary : `先挑${curSlotObj.label.slice(-2)}，或点「🎲 随机选」`;
 }
 
 // ---------- Step 2: 智能收敛替菜 & 核对买菜清单 ----------
@@ -865,22 +894,7 @@ function initEvents() {
     showToast('已保存本地手动预算');
   };
 
-  // Step 1 事件：个人喜好 + 预算胶囊 + 早午晚餐数步进 + 预设 + 真随机换一批
-  document.getElementById('prefChips').onclick = e => {
-    const c = e.target.closest('[data-pref]');
-    if (!c) return;
-    const val = c.dataset.pref;
-    const idx = state.selectedPrefs.indexOf(val);
-    if (idx >= 0) state.selectedPrefs.splice(idx, 1);
-    else state.selectedPrefs.push(val);
-    renderStagePick();
-  };
-
-  document.getElementById('customPrefInput').oninput = e => {
-    state.customPrefText = e.target.value;
-    renderStagePick();
-  };
-
+  // Step 1 事件：预算胶囊 + 早午晚餐数步进 + 板块切换 + 当前板块独立口味倾向与单栏随机
   document.getElementById('pickBudgetPills').onclick = e => {
     const p = e.target.closest('[data-budget]');
     if (!p) return;
@@ -900,54 +914,47 @@ function initEvents() {
     };
   });
 
-  document.querySelectorAll('[data-preset]').forEach(btn => {
-    btn.onclick = () => {
-      const [b, l, di] = btn.dataset.preset.split(',').map(Number);
-      state.randBf = b; state.randLunch = l; state.randDinner = di;
-      document.getElementById('autoPreselectBtn').click();
-    };
-  });
-
   document.getElementById('pickMealSlotBar').onclick = e => {
     const t = e.target.closest('[data-pick-slot]');
     if (!t) return;
     state.activePickSlot = t.dataset.pickSlot;
-    state.pickCategory = 'all';
     renderStagePick();
   };
 
-  document.getElementById('autoPreselectBtn').onclick = () => {
-    const total = state.randBf + state.randLunch + state.randDinner;
-    if (total === 0) {
-      showToast('请至少给早/午/晚设置 1 餐数量');
+  document.getElementById('slotPrefBar').onclick = e => {
+    const pBtn = e.target.closest('[data-slot-pref]');
+    if (pBtn) {
+      const val = pBtn.dataset.slotPref;
+      const arr = state.slotPrefs[state.activePickSlot] || [];
+      const idx = arr.indexOf(val);
+      if (idx >= 0) arr.splice(idx, 1);
+      else arr.push(val);
+      state.slotPrefs[state.activePickSlot] = arr;
+      renderStagePick();
       return;
     }
-    const budget = state.flow.weeklyBudgetYuan || 150;
-    const prefs = getActivePrefTokens();
-    const prev = [...state.flow.pickedIds];
-    const res = smartRandomRecommend({
-      budgetYuan: budget,
-      bfCount: state.randBf,
-      lunchCount: state.randLunch,
-      dinnerCount: state.randDinner,
-      preferences: prefs,
-      prevPickedIds: prev,
-      customPrices: state.customPrices
-    });
-    state.flow.pickedByMeal = res.byMeal || { breakfast: [], lunch: res, dinner: [] };
-    syncPickedIdsFromSlots(state.flow);
-    saveFlowState(state.flow);
-    renderStagePick();
-    const parts = [];
-    if (state.randBf) parts.push(`早${state.randBf}`);
-    if (state.randLunch) parts.push(`午${state.randLunch}`);
-    if (state.randDinner) parts.push(`晚${state.randDinner}`);
-    const prefHint = prefs.length ? ` · 按「${prefs.slice(0, 2).join('/')}」偏好` : '';
-    showToast(`🎲 已换新 ${parts.join('+')}${prefHint}（已分栏填好）`);
-  };
-  document.getElementById('pickCatStrip').onclick = e => {
-    const p = e.target.closest('[data-pick-cat]');
-    if (p) { state.pickCategory = p.dataset.pickCat; renderStagePick(); }
+    if (e.target.id === 'randomCurrentSlotBtn') {
+      const slots = getEnabledPickSlots();
+      const curSlot = slots.find(s => s.key === state.activePickSlot) || slots[0];
+      const slotKey = curSlot.key;
+      const prefs = [...(state.slotPrefs[slotKey] || []), '少米饭'];
+      const prev = (state.flow.pickedByMeal && state.flow.pickedByMeal[slotKey]) || [];
+      const res = smartRandomRecommend({
+        budgetYuan: state.flow.weeklyBudgetYuan || 150,
+        bfCount: slotKey === 'breakfast' ? curSlot.target : 0,
+        lunchCount: slotKey === 'lunch' ? curSlot.target : 0,
+        dinnerCount: slotKey === 'dinner' ? curSlot.target : 0,
+        preferences: prefs,
+        prevPickedIds: prev,
+        customPrices: state.customPrices
+      });
+      if (!state.flow.pickedByMeal) state.flow.pickedByMeal = { breakfast: [], lunch: [], dinner: [] };
+      state.flow.pickedByMeal[slotKey] = (res.byMeal && res.byMeal[slotKey]) ? res.byMeal[slotKey] : res;
+      syncPickedIdsFromSlots(state.flow);
+      saveFlowState(state.flow);
+      renderStagePick();
+      showToast(`🎲 已按当前口味随机选好 ${curSlot.target} 道${curSlot.label.slice(-2)}（已置顶）`);
+    }
   };
   document.getElementById('pickGrid').onclick = e => {
     const detailBtn = e.target.closest('[data-open-detail]');
