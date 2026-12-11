@@ -168,46 +168,46 @@
       </div>
     </section>
 
-    <!-- ==================== 主入口 2：独立「找菜谱」功能页 ==================== -->
+    <!-- ==================== 主入口 2：互动式「打开冰箱找菜谱」 ==================== -->
     <section id="viewRecipe" class="view-section" style="display: none;">
-      <div class="card compact-card">
-        <div class="input-row">
-          <input type="text" id="recipeSearchInput" class="clean-input" placeholder="输入你手头有的菜，如：鸡胸肉 西兰花 / 吃面 / 电饭煲..." autocomplete="off" />
-          <button class="btn btn-ghost" id="toggleRecipeFilterBtn">筛选食材</button>
-          <button class="btn btn-ghost" id="randomRecipeBtn" title="随机抽一道">🎲</button>
+      <!-- 互动冰箱点选面板 -->
+      <div class="fridge-deck">
+        <div class="fridge-deck-head">
+          <div>
+            <h2>🧊 点一下冰箱里有的菜</h2>
+            <p>不用打字，直接点食材就能实时配出能做的减脂餐</p>
+          </div>
+          <button class="btn-mini-glass" id="randomRecipeBtn">🎲 盲盒抽菜</button>
         </div>
-        <div id="selectedIngsBar" class="chip-row" style="margin-top: 8px; display: none;"></div>
-        <div id="recipeFilterDrawer" class="filter-drawer" style="display: none;">
-          <div>
-            <div class="filter-label">常用厨具</div>
-            <div class="chip-row" id="cookwareRow"></div>
-          </div>
-          <div>
-            <div class="filter-label">点选手头食材</div>
-            <div class="chip-row" id="quickIngTabs" style="margin-bottom: 6px;"></div>
-            <div class="chip-row" id="quickIngChips"></div>
-          </div>
-          <div>
-            <div class="filter-label">🌐 去全网搜当前关键词</div>
-            <div class="chip-row">
-              <a class="plat-link bili" id="globalBiliLink" target="_blank" rel="noopener">📺 B站</a>
-              <a class="plat-link xhs" id="globalXhsLink" target="_blank" rel="noopener">📕 小红书</a>
-              <a class="plat-link dy" id="globalDyLink" target="_blank" rel="noopener">🎵 抖音</a>
-            </div>
-          </div>
-        </div>
+
+        <!-- 已放进冰箱的托盘 -->
+        <div class="fridge-tray" id="selectedIngsBar"></div>
+
+        <!-- 分类点选区：肉蛋海鲜 / 蔬菜菌菇 / 主食豆奶 -->
+        <div class="fridge-group-tabs" id="quickIngTabs"></div>
+        <div class="fridge-ing-grid" id="quickIngChips"></div>
       </div>
 
-      <div class="cat-strip" id="recipeCatStrip"></div>
-      <div class="recipe-count-row">
-        <span id="recipeCountText">共 105 道减脂菜</span>
-        <select id="recipeSortSelect" class="minimal-select">
-          <option value="match">按匹配度</option>
+      <!-- 轻量辅助筛选（厨具 + 分类 + 可选搜菜名） -->
+      <div class="recipe-mini-bar">
+        <input type="text" id="recipeSearchInput" class="mini-search-input" placeholder="或搜菜名（可选）..." autocomplete="off" />
+        <select id="recipeCookwareSelect" class="minimal-select" aria-label="厨具">
+          <option value="all">全部厨具</option>
+          <option value="炒锅">🍳 炒锅</option>
+          <option value="电热锅">🍲 电热锅</option>
+          <option value="电饭煲">🥘 电饭煲</option>
+          <option value="免开火">🥗 免开火</option>
+        </select>
+        <select id="recipeSortSelect" class="minimal-select" aria-label="排序">
+          <option value="match">最匹配</option>
           <option value="cal-asc">热量最低</option>
           <option value="pro-desc">蛋白最高</option>
           <option value="time-asc">耗时最短</option>
         </select>
       </div>
+
+      <div class="cat-strip" id="recipeCatStrip"></div>
+      <div class="recipe-match-banner" id="recipeCountText">共 220 道减脂菜</div>
       <div class="visual-grid" id="recipeGrid"></div>
     </section>
   </main>

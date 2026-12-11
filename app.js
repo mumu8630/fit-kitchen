@@ -664,10 +664,25 @@ function updateCustomWeightPreview() {
 
 // ==================== 菜谱详情弹窗 ====================
 
+// 根据菜谱实际来源，只列出对应的教程平台渠道（不再每道菜硬塞三个平台）
+function getSourcePlatformLinks(recipe) {
+  const urls = getPlatformUrls(recipe);
+  const src = String(recipe.source || '');
+  const list = [];
+  if (src.includes('小红书')) list.push({ cls: 'xhs', label: '📕 小红书原教程', url: urls.xhs });
+  if (src.includes('抖音')) list.push({ cls: 'dy', label: '🎵 抖音原教程', url: urls.dy });
+  if (src.includes('B站') || src.includes('b站')) list.push({ cls: 'bili', label: '📺 B站原教程', url: urls.bili });
+  // 若无特定平台标记（家常菜/地方名面），默认仅列 B 站教学视频渠道
+  if (!list.length) {
+    list.push({ cls: 'bili', label: '📺 B站做法视频', url: urls.bili });
+  }
+  return list;
+}
+
 function openRecipeDetail(id) {
   const r = getAllCatalogRecipes(state.flow).find(x => x.id === id);
   if (!r) return;
-  const urls = getPlatformUrls(r);
+  const channels = getSourcePlatformLinks(r);
   const isPicked = state.flow.pickedIds.includes(r.id);
 
   document.getElementById('detailHeroImg').src = getRecipeImage(r);
@@ -689,11 +704,9 @@ function openRecipeDetail(id) {
     </div>
     ${r.tip ? `<div class="tip-note">💡 ${escapeHTML(r.tip)}</div>` : ''}
     <div>
-      <div class="filter-label">看视频教程</div>
+      <div class="filter-label">来源教程渠道${r.source ? `（${escapeHTML(r.source)}）` : ''}</div>
       <div class="chip-row">
-        <a class="plat-link bili" href="${urls.bili}" target="_blank" rel="noopener">📺 B站</a>
-        <a class="plat-link xhs" href="${urls.xhs}" target="_blank" rel="noopener">📕 小红书</a>
-        <a class="plat-link dy" href="${urls.dy}" target="_blank" rel="noopener">🎵 抖音</a>
+        ${channels.map(c => `<a class="plat-link ${c.cls}" href="${c.url}" target="_blank" rel="noopener">${c.label}</a>`).join('')}
       </div>
     </div>
   `;
@@ -745,38 +758,41 @@ function normalizeIng(term) {
   return cleaned;
 }
 
+const ING_EMOJI = {
+  '鸡胸肉': '🍗', '去皮鸡腿肉': '🍗', '牛肉': '🥩', '肥牛卷': '🥩', '猪里脊': '🥓',
+  '虾仁': '🍤', '虾滑': '🍤', '巴沙鱼': '🐟', '鱿鱼': '🦑', '鸡蛋': '🥚', '鸡爪': '🍗',
+  '番茄': '🍅', '西兰花': '🥦', '包菜': '🥬', '洋葱': '🧅', '黄瓜': '🥒', '西葫芦': '🥒',
+  '生菜': '🥬', '菠菜': '🥬', '白菜': '🥬', '青椒': '🫑', '胡萝卜': '🥕', '土豆': '🥔',
+  '菌菇': '🍄', '金针菇': '🍄', '口蘑': '🍄', '香菇': '🍄', '木耳': '🍄', '冬瓜': '🍈',
+  '白萝卜': '🥕', '芹菜': '🌿', '豆芽': '🌱', '花菜': '🥦', '海带': '🌿', '泡菜': '🌶️', '山药': '🍠',
+  '豆腐': '🧈', '豆皮': '🧈', '荞麦面': '🍜', '意大利面': '🍝', '魔芋面': '🍜',
+  '杂粮饭': '🍚', '燕麦': '🥣', '全麦吐司': '🍞', '玉米': '🌽', '南瓜': '🎃',
+  '红薯': '🍠', '紫薯': '🍠', '纯牛奶': '🥛', '无糖酸奶': '🥣', '香蕉': '🍌', '皮蛋': '🥚'
+};
+
 function renderRecipePage() {
   document.getElementById('recipeCatStrip').innerHTML = CATEGORIES.map(c => `
     <button class="cat-pill ${state.recipeCategory === c.id ? 'active' : ''}" data-rcat="${c.id}">${c.icon} ${c.label}</button>
   `).join('');
 
-  const cws = ['all', ...COOKWARES];
-  document.getElementById('cookwareRow').innerHTML = cws.map(cw => `
-    <button class="f-chip ${state.cookware === cw ? 'active' : ''}" data-cw="${cw}">${cw === 'all' ? '全部厨具' : cw}</button>
-  `).join('');
-
   document.getElementById('quickIngTabs').innerHTML = QUICK_INGREDIENTS.map((g, i) => `
-    <button class="f-chip ${i === state.activeQuickGroup ? 'active' : ''}" data-qgroup="${i}">${g.group}</button>
+    <button class="fg-tab ${i === state.activeQuickGroup ? 'active' : ''}" data-qgroup="${i}">${g.group}</button>
   `).join('');
   document.getElementById('quickIngChips').innerHTML = QUICK_INGREDIENTS[state.activeQuickGroup].items.map(ing => `
-    <button class="f-chip ${state.selectedIngs.includes(ing) ? 'active' : ''}" data-pick-ing="${ing}">${ing}</button>
+    <button class="ing-tile ${state.selectedIngs.includes(ing) ? 'active' : ''}" data-pick-ing="${ing}">
+      ${ING_EMOJI[ing] || '🥗'} ${ing}
+    </button>
   `).join('');
 
+  // 互动冰箱托盘
   const bar = document.getElementById('selectedIngsBar');
   if (!state.selectedIngs.length) {
-    bar.style.display = 'none';
+    bar.innerHTML = `<span class="tray-placeholder">点下方食材放进冰箱，菜谱自动匹配...</span>`;
   } else {
-    bar.style.display = 'flex';
     bar.innerHTML = state.selectedIngs.map(ing => `
-      <span class="f-chip active" style="display:inline-flex; gap:5px;">${escapeHTML(ing)} <button data-rm-ing="${escapeHTML(ing)}" style="color:#fff">×</button></span>
-    `).join('') + `<button class="f-chip" id="clearIngsBtn">清空</button>`;
+      <span class="tray-pill">${ING_EMOJI[ing] || '🥗'} ${escapeHTML(ing)} <button data-rm-ing="${escapeHTML(ing)}" style="color:#2b1d04; font-weight:800;">×</button></span>
+    `).join('') + `<button class="fg-tab" id="clearIngsBtn" style="margin-left:auto;">清空</button>`;
   }
-
-  const qStr = ([...state.selectedIngs, state.recipeQuery].filter(Boolean).join(' ') || '减脂餐') + ' 减脂餐 做法';
-  const urls = getPlatformUrls(qStr);
-  document.getElementById('globalBiliLink').href = urls.bili;
-  document.getElementById('globalXhsLink').href = urls.xhs;
-  document.getElementById('globalDyLink').href = urls.dy;
 
   const inputTerms = state.recipeQuery.split(/[\s,，、;；/+]+/).map(s => s.trim()).filter(Boolean);
   const allTerms = Array.from(new Set([...state.selectedIngs, ...inputTerms]));
@@ -821,27 +837,35 @@ function renderRecipePage() {
     return a.recipe.calories - b.recipe.calories;
   });
 
-  document.getElementById('recipeCountText').textContent = `找到 ${results.length} 道（总库 ${RECIPES.length} 道）`;
+  const fullMatchCount = allTerms.length ? results.filter(x => x.missing.length === 0 && x.matched.length > 0).length : 0;
+  document.getElementById('recipeCountText').textContent = allTerms.length
+    ? `✨ 匹配到 ${results.length} 道减脂餐${fullMatchCount ? `（其中 ${fullMatchCount} 道现有食材直接开做！）` : ''}`
+    : `共 ${results.length} 道减脂餐 · 点上方食材按冰箱库存匹配`;
+
   const grid = document.getElementById('recipeGrid');
   if (!results.length) {
-    grid.innerHTML = `<div class="muted-tip" style="grid-column:1/-1; text-align:center; padding:32px;">本地库暂无完全匹配，点「筛选食材」里的 B站/小红书/抖音 直接全网搜吧！</div>`;
+    grid.innerHTML = `<div class="muted-tip" style="grid-column:1/-1; text-align:center; padding:32px;">冰箱这组菜暂时没匹配到，试试少选一两样食材吧！</div>`;
     return;
   }
 
   grid.innerHTML = results.map(({ recipe: r, matched, missing }) => {
     const badge = allTerms.length && matched.length > 0
-      ? `<span class="v-match-badge">${missing.length === 0 ? '直接开做' : `命中 ${matched.length}/${r.ingredients.length}`}</span>`
+      ? `<span class="v-match-badge">${missing.length === 0 ? '✅ 直接开做' : `还差 ${missing.length} 样`}</span>`
       : '';
     return `
       <article class="v-card" data-open-detail="${r.id}">
         <div class="v-img-wrap">
           <img src="${getRecipeImage(r)}" alt="${escapeHTML(r.name)}" loading="lazy" />
+          <div class="v-scrim"></div>
+          <span class="v-cal-pill">🔥 ${r.calories} · 蛋白${r.protein}g</span>
           ${badge}
         </div>
         <div class="v-body">
           <div class="v-title">${escapeHTML(r.name)}</div>
-          <div class="v-meta"><span><b>${r.calories} kcal</b> · 蛋白${r.protein}g</span><span>⏱ ${r.time || 15}分</span></div>
-          <div class="v-ings">${(r.ingredients || []).map(escapeHTML).join(' · ')}</div>
+          <div class="v-meta">
+            <span class="v-ings">${allTerms.length && missing.length ? `缺：${missing.slice(0, 2).map(escapeHTML).join('·')}` : (r.ingredients || []).slice(0, 3).map(escapeHTML).join(' · ')}</span>
+            <span>⏱ ${r.time || 15}分</span>
+          </div>
         </div>
       </article>
     `;
@@ -1307,19 +1331,12 @@ function initEvents() {
     renderStageExecute();
   };
 
-  // 找菜谱页事件
+  // 找菜谱页事件（互动点选冰箱）
   document.getElementById('recipeSearchInput').oninput = e => { state.recipeQuery = e.target.value; renderRecipePage(); };
-  document.getElementById('toggleRecipeFilterBtn').onclick = () => {
-    const d = document.getElementById('recipeFilterDrawer');
-    d.style.display = d.style.display === 'none' ? 'flex' : 'none';
-  };
+  document.getElementById('recipeCookwareSelect').onchange = e => { state.cookware = e.target.value; renderRecipePage(); };
   document.getElementById('recipeCatStrip').onclick = e => {
     const p = e.target.closest('[data-rcat]');
     if (p) { state.recipeCategory = p.dataset.rcat; renderRecipePage(); }
-  };
-  document.getElementById('cookwareRow').onclick = e => {
-    const c = e.target.closest('[data-cw]');
-    if (c) { state.cookware = c.dataset.cw; renderRecipePage(); }
   };
   document.getElementById('quickIngTabs').onclick = e => {
     const t = e.target.closest('[data-qgroup]');
