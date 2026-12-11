@@ -380,6 +380,57 @@ button { cursor: pointer; border: none; background: none; }
   border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 600; outline: none;
 }
 
+/* 早/中/晚分栏挑菜引导条 */
+.meal-slot-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.slot-tab {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 10px;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03);
+  transition: all 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.slot-tab:active { transform: scale(0.96); }
+
+.slot-tab.active {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(26, 33, 30, 0.2);
+}
+
+.slot-tab.filled:not(.active) {
+  background: var(--primary-soft);
+  border-color: rgba(29, 88, 70, 0.25);
+  color: var(--primary);
+}
+
+.slot-cnt {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.slot-tab.active .slot-cnt {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
 /* 横向分类条（隐藏滚动条更像原生 App） */
 .cat-strip {
   display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 10px;

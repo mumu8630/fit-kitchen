@@ -3,7 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#f5f3ee" />
+  <meta name="theme-color" content="#1d5846" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="轻食厨房" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
   <title>轻食厨房 · 智能减脂饮食助手</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -102,6 +109,9 @@
             <button class="btn-dice" id="autoPreselectBtn">🎲 随机推荐 / 换一批</button>
           </div>
         </div>
+
+        <!-- 早 / 中 / 晚 分栏挑菜引导条（仅显示设置了餐数的栏位） -->
+        <div class="meal-slot-bar" id="pickMealSlotBar"></div>
 
         <div class="cat-strip" id="pickCatStrip"></div>
         <div class="visual-grid" id="pickGrid"></div>

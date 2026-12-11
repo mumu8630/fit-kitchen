@@ -112,16 +112,28 @@ function loadFlowState() {
     stage: 'pick', // 'pick' | 'shop' | 'execute'
     weeklyBudgetYuan: 150,
     pickedIds: [],
+    pickedByMeal: { breakfast: [], lunch: [], dinner: [] },
     customDishes: [], // 用户自己加的菜
     extraGroceries: [], // 用户手动加到买菜清单的菜
     schedule: null // { startDate, days: [{ date, title, dayLabel, targetKcal, meals: [...] }] }
   };
   try {
     const raw = localStorage.getItem(STORAGE_FLOW_V2);
-    return raw ? { ...def, ...JSON.parse(raw) } : def;
+    if (!raw) return def;
+    const parsed = { ...def, ...JSON.parse(raw) };
+    if (!parsed.pickedByMeal) {
+      parsed.pickedByMeal = { breakfast: [], lunch: [...(parsed.pickedIds || [])], dinner: [] };
+    }
+    return parsed;
   } catch {
     return def;
   }
+}
+
+function syncPickedIdsFromSlots(flow) {
+  const pm = flow.pickedByMeal || { breakfast: [], lunch: [], dinner: [] };
+  flow.pickedIds = Array.from(new Set([...(pm.breakfast || []), ...(pm.lunch || []), ...(pm.dinner || [])]));
+  return flow.pickedIds;
 }
 
 function saveFlowState(flow) {
@@ -259,14 +271,13 @@ function smartRandomRecommend({
   const chosenSet = new Set();
   const maxCost = budgetYuan <= 110 ? 12.5 : budgetYuan <= 165 ? 17.5 : 99;
 
-  const sampleFromPool = (rawPool, count, downweightRice = false) => {
+  const byMeal = { breakfast: [], lunch: [], dinner: [] };
+  const sampleInto = (rawPool, count, downweightRice, slotKey) => {
     if (count <= 0) return;
     const base = rawPool.filter(r => !chosenSet.has(r.id) && r.category !== 'sauce');
 
-    // 先按喜好匹配度分组：高匹配池（全力优先！） > 普通池
     const scored = base.map(r => {
       let prefScore = scorePreferenceMatch(r, prefs);
-      // 默认降低纯米饭类权重，除非用户明确说想吃米饭
       if (downweightRice && !wantsRice && r.category === 'rice' && !/无米|花菜|包菜/.test(r.name)) {
         prefScore -= 6;
       }
@@ -275,7 +286,6 @@ function smartRandomRecommend({
       return { r, prefScore, affordable, isFresh };
     });
 
-    // 组内随机打乱，再按「喜好命中 > 预算合格 > 未在上一批出现」排序
     const shuffled = shuffleArray(scored).sort((a, b) => {
       if (b.prefScore !== a.prefScore) return b.prefScore - a.prefScore;
       if (a.affordable !== b.affordable) return a.affordable ? -1 : 1;
@@ -288,26 +298,26 @@ function smartRandomRecommend({
       if (!chosenSet.has(item.r.id)) {
         chosen.push(item.r.id);
         chosenSet.add(item.r.id);
+        byMeal[slotKey].push(item.r.id);
         count--;
         if (count <= 0) break;
       }
     }
   };
 
-  sampleFromPool(RECIPES.filter(r => r.category === 'breakfast'), bfCount, false);
+  sampleInto(RECIPES.filter(r => r.category === 'breakfast'), bfCount, false, 'breakfast');
 
-  // 午餐池：吃面 + 电饭煲 + 少量盖饭（如果喜欢面条，午餐几乎全力出面！）
   const lunchPool = RECIPES.filter(r => ['noodle', 'ricecooker', 'rice'].includes(r.category));
-  sampleFromPool(lunchPool, lunchCount, true);
+  sampleInto(lunchPool, lunchCount, true, 'lunch');
 
-  // 晚餐池：轻盈高蛋白晚餐（汤锅 + 少油快手炒菜/蒸菜 + 凉拌 + 若偏好面条也纳入轻汤面/魔芋面）
   const dinnerPool = RECIPES.filter(r =>
     ['soup', 'stirfry', 'cold'].includes(r.category) ||
     (r.category === 'ricecooker' && r.calories <= 320) ||
     (likesNoodle && r.category === 'noodle' && r.calories <= 430)
   );
-  sampleFromPool(dinnerPool, dinnerCount, true);
+  sampleInto(dinnerPool, dinnerCount, true, 'dinner');
 
+  chosen.byMeal = byMeal;
   return chosen;
 }
 
@@ -513,16 +523,29 @@ function toScheduleMeal(recipe, mealType, targetKcal) {
   };
 }
 
-function buildScheduleFromPicked(pickedRecipes, startDate, fpCache, syncCfg) {
+function buildScheduleFromPicked(pickedRecipes, startDate, fpCache, syncCfg, pickedByMeal) {
   const allPool = pickedRecipes.length ? pickedRecipes : RECIPES.slice(0, 9);
-  const bfPool = allPool.filter(r => r.category === 'breakfast');
-  const lunchPool = allPool.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category));
-  const dinnerPool = allPool.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category));
+  const byId = new Map(allPool.map(r => [r.id, r]));
 
-  // 若用户没选早餐/晚餐，从总库里补 2 道极简不增加采购负担的默认项
-  const safeBf = bfPool.length ? bfPool : RECIPES.filter(r => r.category === 'breakfast').slice(0, 3);
-  const safeLunch = lunchPool.length ? lunchPool : allPool;
-  const safeDinner = dinnerPool.length ? dinnerPool : allPool;
+  const hasExplicitSlots = pickedByMeal && (
+    (pickedByMeal.breakfast && pickedByMeal.breakfast.length > 0) ||
+    (pickedByMeal.lunch && pickedByMeal.lunch.length > 0) ||
+    (pickedByMeal.dinner && pickedByMeal.dinner.length > 0)
+  );
+
+  const bfPool = hasExplicitSlots
+    ? (pickedByMeal.breakfast || []).map(id => byId.get(id)).filter(Boolean)
+    : allPool.filter(r => r.category === 'breakfast');
+  const lunchPool = hasExplicitSlots
+    ? (pickedByMeal.lunch || []).map(id => byId.get(id)).filter(Boolean)
+    : allPool.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category));
+  const dinnerPool = hasExplicitSlots
+    ? (pickedByMeal.dinner || []).map(id => byId.get(id)).filter(Boolean)
+    : allPool.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category));
+
+  const useBf = hasExplicitSlots ? bfPool : (bfPool.length ? bfPool : RECIPES.filter(r => r.category === 'breakfast').slice(0, 3));
+  const useLunch = lunchPool.length ? lunchPool : allPool;
+  const useDinner = dinnerPool.length ? dinnerPool : allPool;
 
   const days = [];
   for (let i = 0; i < 7; i++) {
@@ -530,12 +553,19 @@ function buildScheduleFromPicked(pickedRecipes, startDate, fpCache, syncCfg) {
     const budget = computeDailyBudget(dateStr, fpCache, syncCfg);
     const targetKcal = budget.targetKcal;
 
-    const bf = safeBf[i % safeBf.length];
-    const lunch = safeLunch[i % safeLunch.length];
-    // 尽量避免午晚餐同一道菜
-    let dinner = safeDinner[(i + 1) % safeDinner.length];
-    if (dinner.id === lunch.id && safeDinner.length > 1) {
-      dinner = safeDinner[(i + 2) % safeDinner.length];
+    const meals = [];
+    if (useBf.length > 0) {
+      meals.push(toScheduleMeal(useBf[i % useBf.length], 'breakfast', Math.round(targetKcal * 0.25)));
+    }
+    if (useLunch.length > 0) {
+      meals.push(toScheduleMeal(useLunch[i % useLunch.length], 'lunch', Math.round(targetKcal * (useBf.length ? 0.40 : 0.52))));
+    }
+    if (useDinner.length > 0) {
+      let dinner = useDinner[i % useDinner.length];
+      if (meals.length && dinner.id === meals[meals.length - 1].recipeId && useDinner.length > 1) {
+        dinner = useDinner[(i + 1) % useDinner.length];
+      }
+      meals.push(toScheduleMeal(dinner, 'dinner', Math.round(targetKcal * (useBf.length ? 0.35 : 0.48))));
     }
 
     days.push({
@@ -543,11 +573,7 @@ function buildScheduleFromPicked(pickedRecipes, startDate, fpCache, syncCfg) {
       title: formatShortDateWithWeekday(dateStr),
       dayLabel: budget.linked ? budget.dayLabel : `目标 ${targetKcal} kcal`,
       targetKcal,
-      meals: [
-        toScheduleMeal(bf, 'breakfast', Math.round(targetKcal * 0.25)),
-        toScheduleMeal(lunch, 'lunch', Math.round(targetKcal * 0.40)),
-        toScheduleMeal(dinner, 'dinner', Math.round(targetKcal * 0.35))
-      ]
+      meals
     });
   }
 

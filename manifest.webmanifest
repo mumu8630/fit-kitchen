@@ -1,0 +1,23 @@
+{
+  "name": "轻食厨房 · 智能减脂饮食助手",
+  "short_name": "轻食厨房",
+  "description": "按预算与个人喜好智能排减脂周食谱、小象买菜清单与 FitPulse 双向联动",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f3ee",
+  "theme_color": "#1d5846",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
