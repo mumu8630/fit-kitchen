@@ -25,6 +25,11 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html, body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   background: radial-gradient(circle at top right, #edf5f0 0%, var(--bg) 45%);
@@ -34,7 +39,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-button, input, select, textarea { font-family: inherit; color: inherit; }
+button, input, select, textarea, a, .v-card, .slot-tab, .step-pill {
+  font-family: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
 button { cursor: pointer; border: none; background: none; }
 
 /* 顶栏：毛玻璃原生 App 质感 */
@@ -587,23 +596,127 @@ button { cursor: pointer; border: none; background: none; }
 }
 .sticky-info { font-size: 13px; font-weight: 600; }
 
-/* Step 2: 智能省菜建议卡片 */
+/* Step 2: 视觉化 替换前 → 替换后 智能省菜卡 */
 .advice-card {
-  background: linear-gradient(145deg, #fff8eb 0%, #fdedd1 100%);
-  border: 1px solid #efd5a3;
-  border-radius: var(--radius);
-  padding: 15px 16px;
-  margin-bottom: 12px;
+  background: linear-gradient(155deg, #fffaf0 0%, #fef1d8 100%);
+  border: 1px solid #efd6a7;
+  border-radius: 20px;
+  padding: 15px 15px 13px;
+  margin-bottom: 14px;
+  box-shadow: 0 6px 20px rgba(198, 132, 33, 0.08);
 }
-.advice-head { font-size: 13.5px; font-weight: 800; color: #784c0d; margin-bottom: 8px; }
-.advice-item {
-  background: rgba(255,255,255,0.92);
-  border-radius: 13px;
-  padding: 10px 12px;
-  margin-top: 8px;
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+
+.advice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
 }
-.advice-text { font-size: 12.5px; color: var(--ink); flex: 1; min-width: 180px; }
+
+.advice-head {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #6f450b;
+}
+
+.advice-sub {
+  font-size: 11.5px;
+  color: #936420;
+  margin-top: 2px;
+}
+
+.swap-visual-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.swap-visual-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(198, 132, 33, 0.16);
+  border-radius: 15px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.swap-compare-row {
+  display: grid;
+  grid-template-columns: 1fr 28px 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.swap-side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  background: var(--bg);
+  padding: 6px;
+  border-radius: 11px;
+}
+
+.swap-side.after {
+  background: var(--primary-soft);
+}
+
+.swap-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.swap-info { min-width: 0; }
+.swap-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--ink-light);
+}
+.swap-side.after .swap-lbl { color: var(--primary); }
+
+.swap-dish {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.swap-arrow-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 800;
+  box-shadow: 0 3px 8px rgba(29, 88, 70, 0.24);
+}
+
+.swap-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  padding: 0 2px;
+}
+
+.swap-save-pill {
+  color: var(--primary);
+  font-weight: 700;
+}
 
 .chip-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .f-chip {

@@ -382,20 +382,52 @@ function renderStageShop() {
   const pickedRecipes = getPickedRecipes(state.flow);
   const frag = analyzeIngredientFragmentation(pickedRecipes, state.customPrices);
 
-  // 1. 智能替菜收敛卡片
+  // 1. 视觉化「替换前 → 替换后」智能省菜卡片 + 全部一键优化
   const adviceEl = document.getElementById('smartAdviceContainer');
   if ((frag.tooManyVegs || frag.tooManyMeats) && frag.suggestions.length > 0) {
+    const allCatalog = getAllCatalogRecipes(state.flow);
+    const byId = new Map(allCatalog.map(r => [r.id, r]));
+    const totalSavedYuan = Number(frag.suggestions.reduce((s, x) => s + (x.savedYuan || 0), 0).toFixed(1));
     adviceEl.innerHTML = `
       <div class="advice-card">
-        <div class="advice-head">
-          💡 智能买菜提醒：你选了 ${frag.vegCount} 种蔬菜、${frag.meatCount} 种肉，种类有点分散容易吃不完浪费！建议替换：
-        </div>
-        ${frag.suggestions.map(s => `
-          <div class="advice-item">
-            <div class="advice-text">${escapeHTML(s.reason)}</div>
-            <button class="btn btn-primary" data-apply-swap-from="${s.fromId}" data-apply-swap-to="${s.toId}">一键替换</button>
+        <div class="advice-top">
+          <div>
+            <div class="advice-head">💡 蔬菜/肉类偏杂（${frag.vegCount}菜 / ${frag.meatCount}肉）</div>
+            <div class="advice-sub">可替换为复用已有食材的同热量菜，少买不易浪费</div>
           </div>
-        `).join('')}
+          <button class="btn btn-primary" id="applyAllSwapsBtn">✨ 全部一键优化（省 ¥${totalSavedYuan}）</button>
+        </div>
+        <div class="swap-visual-list">
+          ${frag.suggestions.map(s => {
+            const fromR = byId.get(s.fromId);
+            const toR = byId.get(s.toId);
+            return `
+              <div class="swap-visual-card">
+                <div class="swap-compare-row">
+                  <div class="swap-side before">
+                    <img class="swap-thumb" src="${getRecipeImage(fromR)}" alt="${escapeHTML(s.fromName)}" />
+                    <div class="swap-info">
+                      <div class="swap-lbl">替换前</div>
+                      <div class="swap-dish">${escapeHTML(s.fromName)}</div>
+                    </div>
+                  </div>
+                  <div class="swap-arrow-circle">→</div>
+                  <div class="swap-side after">
+                    <img class="swap-thumb" src="${getRecipeImage(toR)}" alt="${escapeHTML(s.toName)}" />
+                    <div class="swap-info">
+                      <div class="swap-lbl">替换后</div>
+                      <div class="swap-dish">${escapeHTML(s.toName)}</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="swap-card-foot">
+                  <span>少买：<b>${s.savedIngredients.map(escapeHTML).join('、')}</b> · <span class="swap-save-pill">省 ¥${s.savedYuan}</span></span>
+                  <button class="text-btn" data-apply-swap-from="${s.fromId}" data-apply-swap-to="${s.toId}">只换这道</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
     `;
   } else if (pickedRecipes.length > 0) {
@@ -996,6 +1028,24 @@ function initEvents() {
     renderCurrentFlowStage();
   };
   document.getElementById('smartAdviceContainer').onclick = e => {
+    if (e.target.id === 'applyAllSwapsBtn') {
+      const pickedRecipes = getPickedRecipes(state.flow);
+      const frag = analyzeIngredientFragmentation(pickedRecipes, state.customPrices);
+      if (!frag.suggestions.length) return;
+      frag.suggestions.forEach(s => {
+        state.flow.pickedIds = state.flow.pickedIds.map(id => id === s.fromId ? s.toId : id);
+        if (state.flow.pickedByMeal) {
+          ['breakfast', 'lunch', 'dinner'].forEach(k => {
+            state.flow.pickedByMeal[k] = (state.flow.pickedByMeal[k] || []).map(id => id === s.fromId ? s.toId : id);
+          });
+        }
+      });
+      syncPickedIdsFromSlots(state.flow);
+      saveFlowState(state.flow);
+      renderStageShop();
+      showToast(`✨ 已全部一键优化 ${frag.suggestions.length} 道菜，买菜清单更精简了`);
+      return;
+    }
     const btn = e.target.closest('[data-apply-swap-from]');
     if (!btn) return;
     const fromId = btn.dataset.applySwapFrom;
