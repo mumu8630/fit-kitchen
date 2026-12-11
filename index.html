@@ -48,6 +48,21 @@
             <button class="btn-mini-glass" id="openCustomDishBtn">＋ 自加菜</button>
           </div>
 
+          <!-- 个人喜好前置筛选（先选想多吃什么，全力搜相关美食） -->
+          <div class="pref-box">
+            <div class="pref-chips" id="prefChips">
+              <button class="pref-chip" data-pref="面条">🍜 爱吃面</button>
+              <button class="pref-chip active" data-pref="少米饭">🚫 少米饭</button>
+              <button class="pref-chip" data-pref="暖胃汤">🍲 暖胃汤</button>
+              <button class="pref-chip" data-pref="鱼虾">🐟 鱼虾</button>
+              <button class="pref-chip" data-pref="牛肉">🥩 牛肉</button>
+              <button class="pref-chip" data-pref="鸡肉">🐔 鸡肉</button>
+              <button class="pref-chip" data-pref="酸辣">🌶️ 酸辣</button>
+              <button class="pref-chip" data-pref="凉拌">🥗 凉拌</button>
+            </div>
+            <input type="text" id="customPrefInput" class="pref-input" placeholder="补充个人喜好（如：手擀面 豆腐 番茄），将全力优先推荐..." />
+          </div>
+
           <!-- 预算快捷胶囊 -->
           <div class="deck-row" id="pickBudgetPills">
             <button class="b-pill" data-budget="100">¥100 极省</button>
@@ -342,6 +357,7 @@
 
   <script src="recipes.js"></script>
   <script src="recipes_extra.js"></script>
+  <script src="recipes_noodles_dinner.js"></script>
   <script src="nutrition.js"></script>
   <script src="sync.js"></script>
   <script src="planner.js"></script>

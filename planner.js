@@ -62,7 +62,7 @@ const XIAOXIANG_DEFAULT_PRICES = {
   '皮蛋': { unitPrice: 9.9, unitLabel: '4枚', mealsPerUnit: 4, costPerMeal: 2.5 }
 };
 
-// 为 105 道菜精准匹配 12 张本地高清美食封面图
+// 为 150 道菜精准匹配 13 张已压缩的真实本地高清美食图（保证零裂图且视觉分散）
 function getRecipeImage(recipe) {
   if (!recipe) return 'images/rice-chicken.jpg';
   const name = recipe.name || '';
@@ -73,28 +73,37 @@ function getRecipeImage(recipe) {
     if (/燕麦杯|酸奶|紫薯|粥|松饼/.test(name)) return 'images/breakfast-oats.jpg';
     return 'images/breakfast-toast.jpg';
   }
-  if (cat === 'cold' || cat === 'sauce') return 'images/cold-salad.jpg';
   if (cat === 'noodle') {
-    if (/凉|拌|冷|油泼/.test(name)) return 'images/noodle-cold.jpg';
+    if (/小面|担担|酸汤|酸辣|泡菜|麻辣|肥牛/.test(name)) return 'images/soup-kimchi.jpg';
+    if (/虾|茄汁|巴沙鱼/.test(name)) return 'images/rice-shrimp.jpg';
+    if (/凉|拌|冷|热干|麻酱|葱油|炸酱|宽面|油泼|椒麻/.test(name)) return 'images/noodle-cold.jpg';
     return 'images/noodle-soup.jpg';
   }
-  if (cat === 'ricecooker') {
-    if (/虾|鱼|蒸蛋/.test(name)) return 'images/rice-shrimp.jpg';
-    return 'images/ricecooker-tomato.jpg';
+  if (cat === 'cold' || cat === 'sauce') {
+    if (/酱牛肉|卤牛肉|蒜泥白肉/.test(name)) return 'images/dinner-mushroom-beef.jpg';
+    if (/巴沙鱼|白灼.*虾/.test(name)) return 'images/rice-shrimp.jpg';
+    return 'images/cold-salad.jpg';
   }
   if (cat === 'soup') {
-    if (/泡菜|酸汤|肥牛|寿喜/.test(name)) return 'images/soup-kimchi.jpg';
+    if (/泡菜|酸汤|肥牛|寿喜|番茄/.test(name)) return 'images/soup-kimchi.jpg';
     return 'images/soup-tofu.jpg';
   }
+  if (cat === 'ricecooker') {
+    if (/鱼|虾|蒸蛋/.test(name)) return 'images/rice-shrimp.jpg';
+    if (/冬瓜|鸡腿|萝卜/.test(name)) return 'images/soup-tofu.jpg';
+    return 'images/ricecooker-tomato.jpg';
+  }
   if (cat === 'rice') {
+    if (/无米|花菜|包菜/.test(name)) return 'images/stirfry-veg.jpg';
     if (/牛|肥牛/.test(name) || ings.includes('牛肉')) return 'images/rice-beef.jpg';
     if (/虾|鱼/.test(name) || ings.includes('虾仁')) return 'images/rice-shrimp.jpg';
     return 'images/rice-chicken.jpg';
   }
   // stirfry
-  if (/牛|里脊/.test(name)) return 'images/rice-beef.jpg';
-  if (/虾|鱼|鱿鱼/.test(name)) return 'images/rice-shrimp.jpg';
+  if (/口蘑|芦笋|牛排|牛肉粒|牛|里脊/.test(name)) return 'images/dinner-mushroom-beef.jpg';
+  if (/虾|鱼|鱿鱼|鲈鱼/.test(name)) return 'images/rice-shrimp.jpg';
   if (/鸡/.test(name)) return 'images/rice-chicken.jpg';
+  if (/麻婆|豆腐/.test(name)) return 'images/soup-tofu.jpg';
   return 'images/stirfry-veg.jpg';
 }
 
@@ -180,49 +189,124 @@ function getPickedRecipes(flow) {
   return (flow.pickedIds || []).map(id => map.get(id)).filter(Boolean);
 }
 
-// 真随机 + 按预算与分餐数量（早/午/晚各几餐）智能推荐，且自动避开上一批保证每次换新
-function smartRandomRecommend({ budgetYuan = 150, bfCount = 2, lunchCount = 5, dinnerCount = 3, prevPickedIds = [], customPrices = null }) {
+// 判断一道菜与用户个人喜好的匹配度（用于全力优先搜索相关美食）
+function scorePreferenceMatch(recipe, prefTokens) {
+  if (!prefTokens || !prefTokens.length) return 0;
+  const hay = `${recipe.name} ${recipe.categoryLabel} ${(recipe.tags || []).join(' ')} ${(recipe.ingredients || []).join(' ')} ${(recipe.cookwares || []).join(' ')}`.toLowerCase();
+  let score = 0;
+  for (const raw of prefTokens) {
+    const t = raw.trim().toLowerCase();
+    if (!t) continue;
+    if (t === '少米饭' || t === '不吃米饭') {
+      if (recipe.category === 'rice' || (recipe.ingredients || []).includes('杂粮饭')) score -= 20;
+      else score += 4;
+      continue;
+    }
+    if ((t === '面条' || t === '爱吃面' || t === '面') && recipe.category === 'noodle') {
+      score += 25;
+      continue;
+    }
+    if ((t === '暖胃汤' || t === '汤') && recipe.category === 'soup') {
+      score += 20;
+      continue;
+    }
+    if ((t === '凉拌' || t === '凉拌清爽') && recipe.category === 'cold') {
+      score += 20;
+      continue;
+    }
+    if ((t === '鱼虾' || t === '鱼虾海鲜' || t === '海鲜') && /虾|鱼|鱿鱼/.test(hay)) {
+      score += 20;
+      continue;
+    }
+    if ((t === '酸辣' || t === '酸辣重口' || t === '辣') && /酸|辣|麻|泡菜|咖喱|孜然|椒/.test(hay)) {
+      score += 18;
+      continue;
+    }
+    if ((t === '牛肉' || t === '牛肉控') && /牛/.test(hay)) {
+      score += 20;
+      continue;
+    }
+    if ((t === '鸡肉' || t === '鸡肉控') && /鸡/.test(hay)) {
+      score += 20;
+      continue;
+    }
+    if ((t === '电饭煲' || t === '电饭煲懒人') && (recipe.cookwares || []).includes('电饭煲')) {
+      score += 18;
+      continue;
+    }
+    if (hay.includes(t)) score += 22;
+  }
+  return score;
+}
+
+// 真随机 + 个人喜好全力优先 + 预算与分餐数量（早/午/晚）推荐，自动减少纯米饭占比
+function smartRandomRecommend({
+  budgetYuan = 150,
+  bfCount = 2,
+  lunchCount = 5,
+  dinnerCount = 5,
+  preferences = [],
+  prevPickedIds = [],
+  customPrices = null
+}) {
   const prices = customPrices || loadCustomPrices();
   const prevSet = new Set(prevPickedIds || []);
+  const prefs = (preferences || []).map(s => String(s).trim()).filter(Boolean);
+  const wantsRice = prefs.some(p => p.includes('米饭') && !p.includes('少') && !p.includes('不'));
+  const likesNoodle = prefs.some(p => p.includes('面'));
+
   const chosen = [];
   const chosenSet = new Set();
+  const maxCost = budgetYuan <= 110 ? 12.5 : budgetYuan <= 165 ? 17.5 : 99;
 
-  // 按预算确定单餐允许成本上限（¥100 预算也能有 25+ 道高性价比菜轮换，绝不锁死同一批）
-  const maxCost = budgetYuan <= 110 ? 11.5 : budgetYuan <= 165 ? 16.5 : 99;
-
-  // 加权随机洗牌抽样
-  const sampleFromPool = (rawPool, count) => {
+  const sampleFromPool = (rawPool, count, downweightRice = false) => {
     if (count <= 0) return;
-    // 1) 过滤预算合格的候选菜（若预算太紧导致候选不足，则放宽到按成本排序的前半段）
-    const affordable = rawPool.filter(r => !chosenSet.has(r.id) && estimateRecipeCost(r, prices) <= maxCost);
-    let pool = affordable.length >= count
-      ? affordable
-      : rawPool
-          .filter(r => !chosenSet.has(r.id))
-          .sort((a, b) => estimateRecipeCost(a, prices) - estimateRecipeCost(b, prices))
-          .slice(0, Math.max(count * 3, 12));
+    const base = rawPool.filter(r => !chosenSet.has(r.id) && r.category !== 'sauce');
 
-    // 2) 优先从“上一批没推过”的菜里抽，保证每次点「换一批」都有明显新鲜感
-    const fresh = pool.filter(r => !prevSet.has(r.id));
-    const ordered = [
-      ...shuffleArray(fresh),
-      ...shuffleArray(pool.filter(r => prevSet.has(r.id)))
-    ];
+    // 先按喜好匹配度分组：高匹配池（全力优先！） > 普通池
+    const scored = base.map(r => {
+      let prefScore = scorePreferenceMatch(r, prefs);
+      // 默认降低纯米饭类权重，除非用户明确说想吃米饭
+      if (downweightRice && !wantsRice && r.category === 'rice' && !/无米|花菜|包菜/.test(r.name)) {
+        prefScore -= 6;
+      }
+      const affordable = estimateRecipeCost(r, prices) <= maxCost;
+      const isFresh = !prevSet.has(r.id);
+      return { r, prefScore, affordable, isFresh };
+    });
 
-    for (const r of ordered) {
+    // 组内随机打乱，再按「喜好命中 > 预算合格 > 未在上一批出现」排序
+    const shuffled = shuffleArray(scored).sort((a, b) => {
+      if (b.prefScore !== a.prefScore) return b.prefScore - a.prefScore;
+      if (a.affordable !== b.affordable) return a.affordable ? -1 : 1;
+      if (a.isFresh !== b.isFresh) return a.isFresh ? -1 : 1;
+      return 0;
+    });
+
+    for (const item of shuffled) {
       if (chosen.length >= 25) break;
-      if (!chosenSet.has(r.id)) {
-        chosen.push(r.id);
-        chosenSet.add(r.id);
+      if (!chosenSet.has(item.r.id)) {
+        chosen.push(item.r.id);
+        chosenSet.add(item.r.id);
         count--;
         if (count <= 0) break;
       }
     }
   };
 
-  sampleFromPool(RECIPES.filter(r => r.category === 'breakfast'), bfCount);
-  sampleFromPool(RECIPES.filter(r => ['rice', 'noodle', 'ricecooker'].includes(r.category)), lunchCount);
-  sampleFromPool(RECIPES.filter(r => ['soup', 'stirfry', 'cold', 'ricecooker'].includes(r.category)), dinnerCount);
+  sampleFromPool(RECIPES.filter(r => r.category === 'breakfast'), bfCount, false);
+
+  // 午餐池：吃面 + 电饭煲 + 少量盖饭（如果喜欢面条，午餐几乎全力出面！）
+  const lunchPool = RECIPES.filter(r => ['noodle', 'ricecooker', 'rice'].includes(r.category));
+  sampleFromPool(lunchPool, lunchCount, true);
+
+  // 晚餐池：轻盈高蛋白晚餐（汤锅 + 少油快手炒菜/蒸菜 + 凉拌 + 若偏好面条也纳入轻汤面/魔芋面）
+  const dinnerPool = RECIPES.filter(r =>
+    ['soup', 'stirfry', 'cold'].includes(r.category) ||
+    (r.category === 'ricecooker' && r.calories <= 320) ||
+    (likesNoodle && r.category === 'noodle' && r.calories <= 430)
+  );
+  sampleFromPool(dinnerPool, dinnerCount, true);
 
   return chosen;
 }
@@ -236,9 +320,8 @@ function shuffleArray(arr) {
   return copy;
 }
 
-// 兼容旧调用名
 function smartPreselectForBudget(budgetYuan, customPrices) {
-  return smartRandomRecommend({ budgetYuan, bfCount: 2, lunchCount: 4, dinnerCount: 3, customPrices });
+  return smartRandomRecommend({ budgetYuan, bfCount: 2, lunchCount: 5, dinnerCount: 5, customPrices });
 }
 
 // ==================== 核心：智能食材分散度分析与一键替菜建议 ====================
